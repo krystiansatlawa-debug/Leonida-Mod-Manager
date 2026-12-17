@@ -1,0 +1,4 @@
+import {latestRelease} from './metadata.mjs';
+import {githubIdentity,originalAsset} from './identity.mjs';
+import {releaseUrl,request} from './github.mjs';
+export async function checkUpdates(watch,signal,fetcher=request){const next={...watch};let errors=0;const ids=Object.keys(watch).slice(0,20);for(const id of ids){if(signal?.aborted)throw Error('Anulowano');if(githubIdentity('https://github.com/'+id)!==id){errors++;continue}try{const r=latestRelease(await fetcher(releaseUrl(id),signal));if(r){const assets=(Array.isArray(r.assets)?r.assets:[]).filter(a=>originalAsset(a.browser_download_url,id)&&Number.isSafeInteger(a.size)&&a.size>0&&a.size<=2147483648).map(a=>({name:a.name,browser_download_url:a.browser_download_url,size:a.size}));next[id]={...watch[id],latest:r.tag_name,assets,checked:new Date().toISOString()};}}catch(e){if(signal?.aborted)throw e;errors++;}}return {next,errors,checked:ids.length};}
