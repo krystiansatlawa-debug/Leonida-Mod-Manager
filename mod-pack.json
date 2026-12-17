@@ -1,0 +1,34 @@
+{
+  "id": "vice-city-complete-selected",
+  "name": "Vice City Complete - Selected Mods",
+  "game_build": "1.0.2.1",
+  "loader": "VISE",
+  "profile": "default",
+  "single_runtime": true,
+  "shared_paths": ["mods", "plugins", "scripts"],
+  "phone": {
+    "merge_apps": true,
+    "deduplicate_ids": true,
+    "preserve_notifications": true,
+    "apps": ["leonida-exchange", "contractor", "vicehustling", "fishing-reimagined", "homestead"]
+  },
+  "mods": [
+    {"id": "vise", "name": "VISE", "version": "0.7.0", "source": "https://github.com/letilav0/VISE", "required": true},
+    {"id": "contractor", "name": "The Contractor", "version": "2.0-beta.7", "source": "https://github.com/ZazaTsar/the-contractor", "after": ["vise", "vicehustling"]},
+    {"id": "vicehustling", "name": "VICEHUSTLING", "version": "1.4.1", "source": "https://github.com/Sylvester404/VICEHUSTLING", "after": ["vise"]},
+    {"id": "leonida-exchange", "name": "Leonida Exchange", "version": "1.1.0", "after": ["vise"]},
+    {"id": "fishing-reimagined", "name": "Fishing Reimagined", "version": "1.0.0", "after": ["vise"]},
+    {"id": "homestead", "name": "Homestead", "version": "unknown", "after": ["vise"]},
+    {"id": "fight-club", "name": "Fight Club VI", "version": "0.3.2-beta", "after": ["vise"]},
+    {"id": "gorevi", "name": "GoreVI", "version": "0.6", "after": ["vise"]},
+    {"id": "open-all-interiors", "name": "Open All Interiors", "version": "1.0.0", "after": ["vise"]}
+  ],
+  "compatibility": {
+    "one_vise_core": true,
+    "one_scripthook": true,
+    "contractor_drug_inventory_shared": true,
+    "gorevi_owns_fistfight_settings": true,
+    "disable_duplicate_mods_folder": true,
+    "backup_before_update": true
+  }
+}
