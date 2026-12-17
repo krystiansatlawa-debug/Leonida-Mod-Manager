@@ -1,6 +1,6 @@
 {
   "productName": "VICE Mod Manager",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "com.vice.modmanager",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com"
     }
   },
   "bundle": {
