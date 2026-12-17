@@ -1,0 +1,1 @@
+import assert from 'node:assert/strict';import {category,latestRelease,releaseChange} from './src/metadata.mjs';assert.equal(category({name:'ViceHook'}),'Loadery i narzędzia');assert.equal(category({name:'Fishing'}),'Rozgrywka');assert.equal(latestRelease([{tag_name:'beta',prerelease:true},{tag_name:'v1'}]).tag_name,'v1');assert.equal(releaseChange('v1','v2'),'changed');
