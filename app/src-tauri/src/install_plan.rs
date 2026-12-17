@@ -20,3 +20,30 @@ fn walk(base:&Path,dir:&Path,root:&Path,out:&mut Vec<Entry>)->Result<(),String>{
  let root=PathBuf::from(game_path);if !root.is_absolute()||!plain_dir(&root)||!plain_dir(&base){return Err("Nieprawidłowy katalog gry lub archiwum".into())}
  tauri::async_runtime::spawn_blocking(move||{let mut out=vec![];walk(&base,&base,&root,&mut out)?;out.sort_by(|a,b|a.path.cmp(&b.path));Ok(out)}).await.map_err(|e|e.to_string())?
 }
+
+use std::io::{Read,Write};
+use sha2::{Sha256,Digest};
+use serde::Deserialize;
+static INSTALL_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
+#[derive(Serialize,Deserialize)]pub struct Installed{ id:String,root:String,files:Vec<InstalledFile> }
+#[derive(Serialize,Deserialize)]struct InstalledFile{path:String,sha256:String}
+fn digest(p:&Path)->Result<String,String>{let mut f=fs::File::open(p).map_err(|e|e.to_string())?;let mut h=Sha256::new();let mut b=[0u8;65536];loop{let n=f.read(&mut b).map_err(|e|e.to_string())?;if n==0{break}h.update(&b[..n]);}Ok(format!("{:x}",h.finalize()))}
+fn registry(app:&tauri::AppHandle)->Result<PathBuf,String>{let p=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("installed");fs::create_dir_all(&p).map_err(|e|e.to_string())?;Ok(p)}
+fn ensure_parents(root:&Path,rel:&Path)->Result<(),String>{let mut p=root.to_path_buf();for c in rel.parent().ok_or("Brak katalogu")?.components(){if !matches!(c,std::path::Component::Normal(_)){return Err("Nieprawidłowa ścieżka".into())}p.push(c);match fs::create_dir(&p){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists&&plain_dir(&p)=>{},Err(e)=>return Err(e.to_string())}}Ok(())}
+#[tauri::command]pub async fn install_new_files(app:tauri::AppHandle,stage_id:String,game_path:String)->Result<String,String>{
+ let id=uuid::Uuid::parse_str(&stage_id).map_err(|e|e.to_string())?;
+ let base=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("staging").join(id.to_string());let reg=registry(&app)?;
+ tauri::async_runtime::spawn_blocking(move||{
+ let _lock=INSTALL_LOCK.lock().map_err(|_|"Lock error")?;
+ let root=PathBuf::from(game_path);if !root.is_absolute()||!plain_dir(&root)||!plain_dir(&base){return Err("Nieprawidłowy katalog".into())}
+ let root=root.canonicalize().map_err(|e|e.to_string())?;let mut entries=vec![];walk(&base,&base,&root,&mut entries)?;
+ if entries.is_empty()||entries.iter().any(|e|e.status!="new_file"){return Err("Instalacja zablokowana: konflikt, loader lub nieznana struktura.".into())}
+ let install_id=uuid::Uuid::new_v4().to_string();let journal=reg.join(format!("{install_id}.json"));let mut record=Installed{id:install_id,root:root.to_string_lossy().into_owned(),files:vec![]};
+ let mut created:Vec<PathBuf>=vec![];
+ let result=(||->Result<(),String>{for e in entries{let rel=Path::new(&e.path);if inspect(&root,rel)!="new_file"{return Err("Nowy konflikt".into())}ensure_parents(&root,rel)?;let src=base.join(rel);let hash=digest(&src)?;let dst=root.join(rel);let mut input=fs::File::open(src).map_err(|e|e.to_string())?;let mut output=fs::OpenOptions::new().write(true).create_new(true).open(&dst).map_err(|e|e.to_string())?;created.push(dst.clone());std::io::copy(&mut input,&mut output).map_err(|e|e.to_string())?;output.sync_all().map_err(|e|e.to_string())?;drop(output);if digest(&dst)?!=hash{return Err("Niezgodna suma pliku".into())}record.files.push(InstalledFile{path:e.path,sha256:hash});}
+ let data=serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?;let mut j=fs::OpenOptions::new().write(true).create_new(true).open(&journal).map_err(|e|e.to_string())?;j.write_all(&data).map_err(|e|e.to_string())?;j.sync_all().map_err(|e|e.to_string())?;Ok(())})();
+ if let Err(e)=result{let mut failures=vec![];for p in created.iter().rev(){if fs::remove_file(p).is_err(){failures.push(p.display().to_string())}}let _=fs::remove_file(journal);return Err(format!("{e}; nieusunięte pliki: {}",failures.join(", ")))}
+ Ok(format!("Zainstalowano {} nowych plików. ID: {}",record.files.len(),record.id))
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]pub async fn installed_records(app:tauri::AppHandle)->Result<Vec<Installed>,String>{let mut out=vec![];for e in fs::read_dir(registry(&app)?).map_err(|e|e.to_string())?{let e=e.map_err(|e|e.to_string())?;if e.path().extension().and_then(|x|x.to_str())==Some("json")&&e.file_type().map_err(|e|e.to_string())?.is_file(){let r=serde_json::from_slice(&fs::read(e.path()).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;out.push(r)}}Ok(out)}

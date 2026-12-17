@@ -1,2 +1,2 @@
-# Installation preview
-Read-only plan for staged ZIP files. Only explicit mods/scripts/plugins paths recognized. Existing destinations flagged, runtime names flagged heuristically, unknown paths require manual mapping. No game identity verification, writes, backups, uninstall or dependency version checks yet. Build and tests pending.
+# New-file installation
+Explicit confirmation; only plans consisting entirely of new files in mods/scripts/plugins. Existing files and loader candidates blocked, no overwrites. SHA-256 per copied file, local JSON registry, best-effort rollback on returned errors. Empty directories may remain; crash recovery, backup/overwrite, uninstall, game identity validation and Windows reparse/race hardening pending. Build and runtime tests pending.
