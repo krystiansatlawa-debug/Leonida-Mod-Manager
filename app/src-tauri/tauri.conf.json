@@ -1,0 +1,26 @@
+{
+  "productName": "VICE Mod Manager",
+  "version": "0.3.0",
+  "identifier": "com.vice.modmanager",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "VICE Mod Manager",
+        "width": 1100,
+        "height": 750
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com"
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}
