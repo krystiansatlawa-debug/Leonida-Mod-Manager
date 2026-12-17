@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
+import tempfile
 import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -62,8 +64,12 @@ class ModManager:
         tmp.replace(self.state_file)
 
     def inspect_archive(self, archive: Path) -> ModRecord:
+        if archive.suffix.lower() == ".rar":
+            with tempfile.TemporaryDirectory() as temp:
+                self._extract_external(archive, Path(temp))
+                return self._inspect_directory(Path(temp), archive.name)
         if archive.suffix.lower() != ".zip":
-            raise ValueError("Pierwsza wersja obsługuje ZIP. RAR dodamy przez 7-Zip/bsdtar w instalatorze Windows.")
+            raise ValueError("Obsługiwane są archiwa ZIP i RAR.")
         with zipfile.ZipFile(archive) as z:
             files = [x for x in z.infolist() if not x.is_dir()]
             names = [Path(x.filename).as_posix().lstrip("/") for x in files]
@@ -81,6 +87,27 @@ class ModManager:
             update_source = (manifest or {}).get("github") or (manifest or {}).get("update_source")
             records = [FileRecord(n, hashlib.sha256(z.read(x)).hexdigest()) for x, n in zip(files, names) if n not in {"mod.json", "manifest.json", "gta6-mod.json"}]
             return ModRecord(mod_id, name, version, archive.name, datetime.now(timezone.utc).isoformat(), records, requires, conflicts_with, load_after, update_source)
+
+    def _inspect_directory(self, root: Path, archive_name: str) -> ModRecord:
+        manifest = {}
+        for candidate in ("mod.json", "manifest.json", "gta6-mod.json"):
+            p = root / candidate
+            if p.exists():
+                manifest = json.loads(p.read_text(encoding="utf-8"))
+                break
+        files = [p for p in root.rglob("*") if p.is_file() and p.name not in {"mod.json", "manifest.json", "gta6-mod.json"}]
+        records = [FileRecord(p.relative_to(root).as_posix(), sha256(p)) for p in files]
+        return ModRecord(manifest.get("id", Path(archive_name).stem.lower().replace(" ", "-")), manifest.get("name", Path(archive_name).stem), str(manifest.get("version", "unknown")), archive_name, datetime.now(timezone.utc).isoformat(), records, list(manifest.get("requires", [])), list(manifest.get("conflicts", [])), list(manifest.get("load_after", [])), manifest.get("github") or manifest.get("update_source"))
+
+    @staticmethod
+    def _extract_external(archive: Path, destination: Path) -> None:
+        for command in (("7z", "x", str(archive), f"-o{destination}", "-y"), ("7zz", "x", str(archive), f"-o{destination}", "-y"), ("bsdtar", "-xf", str(archive), "-C", str(destination))):
+            try:
+                subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                return
+            except (FileNotFoundError, subprocess.CalledProcessError):
+                continue
+        raise ValueError("Nie znaleziono 7-Zip/7zz/bsdtar do rozpakowania RAR.")
 
     def conflicts(self, record: ModRecord) -> list[dict]:
         result = []
@@ -113,16 +140,30 @@ class ModManager:
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
         backup = self.backups / f"{timestamp}-{record.mod_id}"
         backup.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(archive) as z:
-            for f in record.files:
-                target = self.game / f.path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if target.exists():
-                    old = backup / f.path
-                    old.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(target, old)
-                with z.open(f.path) as src, target.open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
+        if archive.suffix.lower() == ".rar":
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self._extract_external(archive, root)
+                for f in record.files:
+                    target = self.game / f.path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists():
+                        old = backup / f.path
+                        old.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(target, old)
+                    source = root / f.path
+                    if source.exists(): shutil.copy2(source, target)
+        else:
+            with zipfile.ZipFile(archive) as z:
+                for f in record.files:
+                    target = self.game / f.path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists():
+                        old = backup / f.path
+                        old.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(target, old)
+                    with z.open(f.path) as src, target.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
         data = self.state()
         data["mods"] = [m for m in data["mods"] if m["mod_id"] != record.mod_id]
         data["mods"].append(asdict(record))
