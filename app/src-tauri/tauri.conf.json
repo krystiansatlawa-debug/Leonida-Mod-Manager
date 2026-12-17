@@ -1,6 +1,6 @@
 {
   "productName": "VICE Mod Manager",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "identifier": "com.vice.modmanager",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
