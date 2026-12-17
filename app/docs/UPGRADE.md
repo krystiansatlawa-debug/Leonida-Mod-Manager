@@ -1,0 +1,2 @@
+# Conservative update
+Manual confirmation, same repository, different tag, exact same registered file set, unchanged current hashes, no runtime paths. Creates backup, replaces files via same-directory temp and rename, updates manifest, attempts reverse rollback on returned errors. No crash recovery, standalone restore, automatic scheduling, added/removed files, dependency resolution, or game process detection. Windows rename behavior and compilation untested. Close game first.
