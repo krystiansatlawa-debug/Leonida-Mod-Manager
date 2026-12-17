@@ -15,9 +15,14 @@ def main():
     sub.add_parser("conflicts")
     u = sub.add_parser("uninstall"); u.add_argument("mod_id")
     sub.add_parser("updates")
+    sub.add_parser("gui")
     a = p.parse_args()
     profile = (a.game_root / ".gta6mm" / a.profile) if a.game_root else Path("profiles") / a.profile
     mm = ModManager(profile)
+    if a.command == "gui":
+        from .gui import App
+        App().mainloop()
+        return
     if a.command == "scan":
         for x in sorted(a.folder.glob("*.zip")):
             try:
