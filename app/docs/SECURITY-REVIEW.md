@@ -1,0 +1,2 @@
+# Partial security review 0.9.4
+Recheck downloaded SHA-256 against local sidecar before extraction when present; not publisher authentication. Reject reparse points at download/staging directory and archive, reject internal empty ZIP path segments. Disable overlapping staging/install UI actions. Remaining: full install transaction/crash recovery, ancestor and race checks, dependency audit, Windows compilation and tests. Legacy archives without sidecar remain supported.
