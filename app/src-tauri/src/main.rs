@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod download;
 mod staging;
+mod install_plan;
 #[tauri::command]
 fn check_directory(path: String) -> Result<String, String> {
  if std::path::Path::new(&path).is_dir() { Ok("Katalog istnieje. Zgodność z grą nie została jeszcze sprawdzona.".into()) } else { Err("Nie znaleziono katalogu.".into()) }
 }
-fn main() { tauri::Builder::default().manage(download::DownloadState::default()).invoke_handler(tauri::generate_handler![check_directory,download::download_asset,download::cancel_download,staging::list_downloads,staging::stage_zip]).run(tauri::generate_context!()).expect("VICE startup failed"); }
+fn main() { tauri::Builder::default().manage(download::DownloadState::default()).invoke_handler(tauri::generate_handler![check_directory,download::download_asset,download::cancel_download,staging::list_downloads,staging::stage_zip,install_plan::preview_install]).run(tauri::generate_context!()).expect("VICE startup failed"); }
