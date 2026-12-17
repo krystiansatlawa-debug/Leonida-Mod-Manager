@@ -1,0 +1,1 @@
+import assert from 'node:assert/strict';import {gtaRelevant} from './src/catalog.mjs';import {searchUrl} from './src/github.mjs';assert(gtaRelevant({name:'GTA VI tools'}));assert(!gtaRelevant({name:'GTA V tools'}));assert.equal(new URL(searchUrl('loader')).searchParams.get('q'),'GTA VI in:name,description,readme loader');
