@@ -1,0 +1,2 @@
+# Mod lifecycle
+Disable backs up and removes only unchanged registered files, moves manifest to .disabled. Enable uses matching backup and refuses existing paths. Uninstall disables then removes disabled manifest, keeps backup; no reinstall from orphan backup yet. Modified files blocked. Best-effort rollback on returned errors, no crash recovery. Manual rollback of active updated mod remains pending. Build and tests pending.
