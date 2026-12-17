@@ -20,3 +20,11 @@ fn binary_info(p:&Path,rel:&str)->BinaryInfo{
  #[link(name="version")]extern "system"{fn GetFileVersionInfoSizeW(name:*const u16,handle:*mut u32)->u32;fn GetFileVersionInfoW(name:*const u16,handle:u32,len:u32,data:*mut c_void)->i32;fn VerQueryValueW(data:*const c_void,sub:*const u16,out:*mut *mut c_void,len:*mut u32)->i32;}
  let name:Vec<u16>=p.as_os_str().encode_wide().chain(Some(0)).collect();let mut handle=0;unsafe{let size=GetFileVersionInfoSizeW(name.as_ptr(),&mut handle);if size==0||size>4*1024*1024{return None}let mut data=vec![0u32;(size as usize+3)/4];if GetFileVersionInfoW(name.as_ptr(),0,size,data.as_mut_ptr().cast())==0{return None}let sub=[92u16,0];let mut ptr=std::ptr::null_mut();let mut len=0;if VerQueryValueW(data.as_ptr().cast(),sub.as_ptr(),&mut ptr,&mut len)==0||ptr.is_null()||len<52{return None}let start=data.as_ptr() as usize;let addr=ptr as usize;if addr<start||addr.checked_add(52)?>start+size as usize{return None}let q=ptr.cast::<u32>();if q.read_unaligned()!=0xFEEF04BD{return None}let ms=q.add(2).read_unaligned();let ls=q.add(3).read_unaligned();Some(format!("{}.{}.{}.{}",ms>>16,ms&65535,ls>>16,ls&65535))}
 }
+
+#[derive(Serialize)]pub struct Finding{code:String,message:String,paths:Vec<String>}
+#[tauri::command]pub async fn scan_runtime_conflicts(game_path:String)->Result<Vec<Finding>,String>{
+ let deps=scan_dependencies(game_path).await?;let mut out=vec![];
+ for d in deps{for f in &d.details{if matches!(f.architecture.as_deref(),Some("x86"|"ARM64")){out.push(Finding{code:"architecture_review".into(),message:format!("{}: architektura inna niż x64; sprawdź przeznaczenie pliku",d.name),paths:vec![f.path.clone()]});}}
+ if d.details.len()>1{let hashes:std::collections::BTreeSet<_>=d.details.iter().filter_map(|f|f.sha256.as_ref()).collect();let versions:std::collections::BTreeSet<_>=d.details.iter().filter_map(|f|f.version.as_ref()).collect();let code=if hashes.len()>1{"different_binaries"}else if hashes.len()==1&&d.details.iter().all(|f|f.sha256.is_some()){"identical_candidates"}else{"multiple_candidates"};out.push(Finding{code:code.into(),message:format!("{}: {} kandydatów, {} rozpoznanych wersji; wymaga sprawdzenia kolejności ładowania",d.name,d.details.len(),versions.len()),paths:d.files});}}
+ Ok(out)
+}
