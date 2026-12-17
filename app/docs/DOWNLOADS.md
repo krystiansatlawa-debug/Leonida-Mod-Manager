@@ -1,0 +1,2 @@
+# Download engine
+Single active GitHub release asset download; HTTPS allowlist, redirect checks, 2 GiB limit, partial cleanup, byte count and computed SHA-256. Hash is not compared with an independently trusted digest. Files remain inert in app-local downloads with UUID filenames. No extraction or installation. Cancellation checked between chunks, network waits may delay cancellation. Queue and speed pending. Build and live tests pending.
