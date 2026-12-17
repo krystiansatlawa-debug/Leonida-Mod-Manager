@@ -1,2 +1,2 @@
-# Sources 0.4.0
-GitHub and GitLab public project search, per-source pagination and partial failures. Results are candidates, not verified mods. Exact URL deduplication only; cross-host mirrors may remain. Sorting is within each combined page. Nexus and other sites pending authorized API access. Windows build and live API tests pending.
+# Sources
+GitHub and GitLab public APIs; persistent user-imported original GitHub links with optional portal provenance. No automated portal scraping or unverified API. Deduplication within current results, not across pages. Saved metadata fetched on opening. Downloads remain GitHub-only. Build and live tests pending.
