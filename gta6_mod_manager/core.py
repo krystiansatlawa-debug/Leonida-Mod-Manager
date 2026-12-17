@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-SINGLETON_NAMES = {"xinput1_4.dll", "xinput1_3.dll", "scripthookvi.dll", "vise_core.dll"}
+
+SINGLETON_NAMES = {"xinput1_4.dll", "xinput1_3.dll", "ScriptHookVI.dll", "vise_core.dll"}
+
 
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
@@ -17,10 +19,12 @@ def sha256(path: Path) -> str:
             h.update(block)
     return h.hexdigest()
 
+
 @dataclass
 class FileRecord:
     path: str
     hash: str
+
 
 @dataclass
 class ModRecord:
@@ -30,10 +34,16 @@ class ModRecord:
     archive: str
     installed_at: str
     files: list[FileRecord] = field(default_factory=list)
+    requires: list[str] = field(default_factory=list)
+    conflicts_with: list[str] = field(default_factory=list)
+    load_after: list[str] = field(default_factory=list)
+    update_source: str | None = None
+
 
 class ModManager:
     def __init__(self, profile: Path):
         self.profile = profile
+        # One canonical installation directory for every mod.
         self.game = profile / "mods"
         self.backups = profile / "backups"
         self.state_file = profile / "state.json"
@@ -53,7 +63,7 @@ class ModManager:
 
     def inspect_archive(self, archive: Path) -> ModRecord:
         if archive.suffix.lower() != ".zip":
-            raise ValueError("Pierwsza wersja obsługuje ZIP; obsługa RAR jest zaplanowana.")
+            raise ValueError("Pierwsza wersja obsługuje ZIP. RAR dodamy przez 7-Zip/bsdtar w instalatorze Windows.")
         with zipfile.ZipFile(archive) as z:
             files = [x for x in z.infolist() if not x.is_dir()]
             names = [Path(x.filename).as_posix().lstrip("/") for x in files]
@@ -65,29 +75,34 @@ class ModManager:
             mod_id = (manifest or {}).get("id") or archive.stem.lower().replace(" ", "-")
             name = (manifest or {}).get("name") or archive.stem
             version = str((manifest or {}).get("version") or "unknown")
-            excluded = {"mod.json", "manifest.json", "gta6-mod.json"}
-            records = [FileRecord(n, hashlib.sha256(z.read(x)).hexdigest())
-                       for x, n in zip(files, names) if n not in excluded]
-            return ModRecord(mod_id, name, version, archive.name,
-                             datetime.now(timezone.utc).isoformat(), records)
+            requires = list((manifest or {}).get("requires") or [])
+            conflicts_with = list((manifest or {}).get("conflicts") or [])
+            load_after = list((manifest or {}).get("load_after") or [])
+            update_source = (manifest or {}).get("github") or (manifest or {}).get("update_source")
+            records = [FileRecord(n, hashlib.sha256(z.read(x)).hexdigest()) for x, n in zip(files, names) if n not in {"mod.json", "manifest.json", "gta6-mod.json"}]
+            return ModRecord(mod_id, name, version, archive.name, datetime.now(timezone.utc).isoformat(), records, requires, conflicts_with, load_after, update_source)
 
     def conflicts(self, record: ModRecord) -> list[dict]:
         result = []
         state = self.state()
         existing = {f["path"]: (m, f) for m in state["mods"] for f in m["files"]}
         for f in record.files:
-            if f.path in existing and existing[f.path][1]["hash"] != f.hash:
-                old = existing[f.path][0]
-                result.append({"path": f.path, "existing_mod": old["name"],
-                               "new_mod": record.name, "type": "different-file"})
+            if f.path in existing:
+                old, oldf = existing[f.path]
+                if oldf["hash"] != f.hash:
+                    result.append({"path": f.path, "existing_mod": old["name"], "new_mod": record.name, "type": "different-file"})
         for f in record.files:
             if Path(f.path).name.lower() in SINGLETON_NAMES:
-                owners = [m["name"] for m in state["mods"]
-                          if any(Path(x["path"]).name.lower() == Path(f.path).name.lower()
-                                 for x in m["files"])]
+                owners = [m["name"] for m in state["mods"] if any(Path(x["path"]).name.lower() == Path(f.path).name.lower() for x in m["files"])]
                 if owners and record.name not in owners:
-                    result.append({"path": f.path, "existing_mod": owners[0],
-                                   "new_mod": record.name, "type": "singleton-runtime"})
+                    result.append({"path": f.path, "existing_mod": owners[0], "new_mod": record.name, "type": "singleton-runtime"})
+        installed_ids = {m["mod_id"] for m in state["mods"]}
+        for required in record.requires:
+            if required not in installed_ids:
+                result.append({"path": "<manifest>", "existing_mod": "", "new_mod": record.name, "type": f"missing-requirement:{required}"})
+        for other in state["mods"]:
+            if other["mod_id"] in record.conflicts_with or record.mod_id in other.get("conflicts_with", []):
+                result.append({"path": "<manifest>", "existing_mod": other["name"], "new_mod": record.name, "type": "declared-incompatibility"})
         return result
 
     def install(self, archive: Path, force: bool = False) -> tuple[ModRecord, list[dict]]:
