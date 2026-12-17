@@ -38,6 +38,6 @@ async fn run(app:&tauri::AppHandle,state:&DownloadState,url:&str,expected:u64)->
  if state.cancel.load(Ordering::SeqCst){return Err("Anulowano.".into())}
  if total.is_some_and(|n|n!=received)||(expected>0&&expected!=received){return Err("Niezgodny rozmiar.".into())}
  file.sync_all().await.map_err(|e|e.to_string())?;drop(file);tokio::fs::rename(&temp,&final_path).await.map_err(|e|e.to_string())?;
- Ok(format!("Zapisano: {} | SHA-256: {:x}",final_path.display(),hash.finalize()))
+ let digest=format!("{:x}",hash.finalize());let meta=serde_json::json!({"url":url,"sha256":digest});let sidecar=dir.join(format!("{id}.json"));if let Err(e)=tokio::fs::write(&sidecar,serde_json::to_vec(&meta).map_err(|e|e.to_string())?).await{let _=tokio::fs::remove_file(&final_path).await;let _=tokio::fs::remove_file(&sidecar).await;return Err(e.to_string())}Ok(format!("Zapisano: {} | SHA-256: {}",final_path.display(),digest))
  }.await;if outcome.is_err(){let _=tokio::fs::remove_file(&temp).await;}outcome
 }

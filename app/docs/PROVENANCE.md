@@ -1,0 +1,2 @@
+# Release provenance
+New downloads record original GitHub asset URL and computed archive SHA-256. Staging copies sidecar outside extracted tree. Installation registry records repository, URL tag and asset, plus existing per-file hashes. Older records remain readable with unknown source. URL tags are percent-encoded where applicable. Metadata is local and not a signature or proof of authenticity; archive digest is not revalidated at staging yet. No automatic overwrite, backup or upgrade. Build/tests pending.

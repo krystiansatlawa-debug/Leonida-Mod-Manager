@@ -25,7 +25,9 @@ use std::io::{Read,Write};
 use sha2::{Sha256,Digest};
 use serde::Deserialize;
 static INSTALL_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
-#[derive(Serialize,Deserialize)]pub struct Installed{ id:String,root:String,files:Vec<InstalledFile> }
+#[derive(Serialize,Deserialize)]pub struct Installed{ id:String,root:String,files:Vec<InstalledFile>,#[serde(default)] source:Option<ReleaseSource> }
+#[derive(Serialize,Deserialize)]struct ReleaseSource{repository:String,tag:String,asset:String,archive_sha256:String}
+fn release_source(path:&Path)->Option<ReleaseSource>{let data:serde_json::Value=serde_json::from_slice(&fs::read(path).ok()?).ok()?;let u=reqwest::Url::parse(data.get("url")?.as_str()?).ok()?;if u.scheme()!="https"||u.host_str()!=Some("github.com")||!u.username().is_empty()||u.password().is_some()||u.port().is_some(){return None}let p:Vec<_>=u.path_segments()?.collect();if p.len()!=6||p[2]!="releases"||p[3]!="download"||p.iter().any(|s|s.is_empty()){return None}let hash=data.get("sha256")?.as_str()?;if hash.len()!=64||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return None}Some(ReleaseSource{repository:format!("{}/{}",p[0],p[1]).to_ascii_lowercase(),tag:p[4].into(),asset:p[5].into(),archive_sha256:hash.into()})}
 #[derive(Serialize,Deserialize)]struct InstalledFile{path:String,sha256:String}
 fn digest(p:&Path)->Result<String,String>{let mut f=fs::File::open(p).map_err(|e|e.to_string())?;let mut h=Sha256::new();let mut b=[0u8;65536];loop{let n=f.read(&mut b).map_err(|e|e.to_string())?;if n==0{break}h.update(&b[..n]);}Ok(format!("{:x}",h.finalize()))}
 fn registry(app:&tauri::AppHandle)->Result<PathBuf,String>{let p=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("installed");fs::create_dir_all(&p).map_err(|e|e.to_string())?;Ok(p)}
@@ -38,7 +40,7 @@ fn ensure_parents(root:&Path,rel:&Path)->Result<(),String>{let mut p=root.to_pat
  let root=PathBuf::from(game_path);if !root.is_absolute()||!plain_dir(&root)||!plain_dir(&base){return Err("Nieprawidłowy katalog".into())}
  let root=root.canonicalize().map_err(|e|e.to_string())?;let mut entries=vec![];walk(&base,&base,&root,&mut entries)?;
  if entries.is_empty()||entries.iter().any(|e|e.status!="new_file"){return Err("Instalacja zablokowana: konflikt, loader lub nieznana struktura.".into())}
- let install_id=uuid::Uuid::new_v4().to_string();let journal=reg.join(format!("{install_id}.json"));let mut record=Installed{id:install_id,root:root.to_string_lossy().into_owned(),files:vec![]};
+ let install_id=uuid::Uuid::new_v4().to_string();let journal=reg.join(format!("{install_id}.json"));let mut record=Installed{id:install_id,root:root.to_string_lossy().into_owned(),files:vec![],source:release_source(&base.with_extension("json"))};
  let mut created:Vec<PathBuf>=vec![];
  let result=(||->Result<(),String>{for e in entries{let rel=Path::new(&e.path);if inspect(&root,rel)!="new_file"{return Err("Nowy konflikt".into())}ensure_parents(&root,rel)?;let src=base.join(rel);let hash=digest(&src)?;let dst=root.join(rel);let mut input=fs::File::open(src).map_err(|e|e.to_string())?;let mut output=fs::OpenOptions::new().write(true).create_new(true).open(&dst).map_err(|e|e.to_string())?;created.push(dst.clone());std::io::copy(&mut input,&mut output).map_err(|e|e.to_string())?;output.sync_all().map_err(|e|e.to_string())?;drop(output);if digest(&dst)?!=hash{return Err("Niezgodna suma pliku".into())}record.files.push(InstalledFile{path:e.path,sha256:hash});}
  let data=serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?;let mut j=fs::OpenOptions::new().write(true).create_new(true).open(&journal).map_err(|e|e.to_string())?;j.write_all(&data).map_err(|e|e.to_string())?;j.sync_all().map_err(|e|e.to_string())?;Ok(())})();

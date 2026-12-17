@@ -32,6 +32,6 @@ fn extract(base:PathBuf,id:uuid::Uuid)->Result<StageResult,String>{
  if entry.size()>MAX-total{return Err("Limit rozpakowania 4 GiB".into())}
  if let Some(p)=target.parent(){fs::create_dir_all(p).map_err(|e|e.to_string())?}
  let mut output=fs::OpenOptions::new().create_new(true).write(true).open(target).map_err(|e|e.to_string())?;let mut buf=[0u8;65536];loop{let n=entry.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break}total+=n as u64;if total>MAX{return Err("Limit rozpakowania".into())}output.write_all(&buf[..n]).map_err(|e|e.to_string())?;}names.push(name);
- }Ok(StageResult{id:stage_id,files:names})})();if result.is_err(){let _=fs::remove_dir_all(dest);}result
+ }let meta=base.join("downloads").join(format!("{id}.json"));if meta.is_file(){let data=fs::read(meta).map_err(|e|e.to_string())?;fs::write(root.join(format!("{stage_id}.json")),data).map_err(|e|e.to_string())?;}Ok(StageResult{id:stage_id,files:names})})();if result.is_err(){let _=fs::remove_dir_all(dest);}result
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn paths(){assert!(safe_name("mods/a.dll"));for x in ["../a","C:/a","/a","mods/CON.txt","mods/a:stream","mods/a."]{assert!(!safe_name(x),"{x}");}}}
