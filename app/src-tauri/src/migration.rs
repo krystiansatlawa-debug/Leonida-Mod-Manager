@@ -18,8 +18,11 @@ fn hash(p:&Path)->Result<String,String>{
 }
 fn root(raw:&str,kind:&str)->Result<PathBuf,String>{
  let p=PathBuf::from(raw);
- if !p.is_absolute()||!plain(&p,true)||!p.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.eq_ignore_ascii_case(kind)){
-  return Err(format!("Wybierz istniejący folder {kind}."))
+ let name_ok=p.file_name().and_then(|n|n.to_str()).is_some_and(|n|{
+  if kind=="saves"{matches!(n.to_ascii_lowercase().as_str(),"saves"|"save"|"savegames"|"savegame"|"savedata"|"save_data")}else{n.eq_ignore_ascii_case(kind)}
+ });
+ if !p.is_absolute()||!plain(&p,true)||!name_ok{
+  return Err(format!("Wybierz istniejący folder typu {kind}."))
  }
  p.canonicalize().map_err(|e|e.to_string())
 }
@@ -28,7 +31,7 @@ fn accepted(rel:&Path,kind:&str)->bool{
  if s.split('/').any(|p|p.is_empty()||p=="."||p==".."||p.contains(':')){return false}
  let leaf=s.rsplit('/').next().unwrap_or("");
  if kind=="saves"{
-  return !matches!(leaf.rsplit('.').next().unwrap_or(""),"exe"|"dll"|"asi"|"bat"|"cmd"|"ps1"|"com"|"scr"|"msi"|"lnk"|"lua"|"luau");
+  return !matches!(leaf.rsplit('.').next().unwrap_or(""),"exe"|"dll"|"asi"|"bat"|"cmd"|"ps1"|"com"|"scr"|"msi"|"lnk"|"lua"|"luau"|"vbs"|"js"|"jar"|"reg"|"cpl");
  }
  !matches!(leaf,"vise_core.dll"|"xinput1_4.dll"|"vicehook.dll"|"scripthookvi.dll"|"vise-bundle.json"|"vise.ini"|"vise-luau.asi"|"vise-menu.asi"|"vise-vfs.asi"|"vicehook.ini")
 }
