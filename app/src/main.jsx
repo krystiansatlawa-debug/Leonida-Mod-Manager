@@ -49,6 +49,7 @@ function App(){
  const [profileData,setProfileData]=useState(()=>root?readProfiles(root):{profiles:[],backups:{}}),[profileName,setProfileName]=useState(''),[detected,setDetected]=useState([]);
  const [conflictReport,setConflictReport]=useState(null);
  const [locations,setLocations]=useState(null),[locationBusy,setLocationBusy]=useState(false);
+ const [portalProjects,setPortalProjects]=useState(null);
  const [duplicates,setDuplicates]=useState(null),[mapOpen,setMapOpen]=useState(false),[comparison,setComparison]=useState(null),[pasteLink,setPasteLink]=useState('');
  const [noticeHistory,setNoticeHistory]=useState(()=>load('leonida.noticeHistory',[]));
  const [theme,setTheme]=useState(localStorage.getItem('leonida.theme')||'leonida');
@@ -177,7 +178,16 @@ function App(){
   setComparison({current:record.source.tag,latest:latest.tag_name,message:record.source.tag===latest.tag_name?'Zainstalowane jest najnowsze wydanie.':'Zmiany według opisów wydań autora.',notes:record.source.tag===latest.tag_name?(latest.body||''):'Zainstalowane wydanie\n'+(previous?.body||'Brak opisu')+'\n\nNajnowsze wydanie\n'+(latest.body||'Brak opisu')});
  });}
  async function installLink(e){e.preventDefault();await perform(async()=>{
-  const id=githubIdentity(pasteLink.trim());if(!id)throw Error('Wklej prawidłowy link HTTPS do projektu GitHub.');
+  const raw=pasteLink.trim();let id=githubIdentity(raw);
+  if(!id){
+   let url;try{url=new URL(raw);}catch{throw Error('Wklej link HTTPS do GitHub lub strony moda GTA6 Mods.');}
+   if(!native()||url.protocol!=='https:'||!['gta6-mods.fr','www.gta6-mods.fr'].includes(url.hostname)||url.username||url.password||url.port)throw Error('Nieobsługiwany link do moda.');
+   const matches=await invoke('discover_portal',{url:raw});
+   const ids=[...new Set(matches.map(x=>githubIdentity(x.url)).filter(Boolean))];
+   if(!ids.length)throw Error('Na stronie nie znaleziono odnośnika do projektu GitHub.');
+   if(ids.length>1){setPortalProjects(ids);return;}
+   id=ids[0];
+  }
   const data=await request('https://api.github.com/repos/'+id);
   await inspectMod({...normalize(data),source:'GitHub'});setPasteLink('');
  });}
@@ -241,7 +251,7 @@ function App(){
    {!notifications.length&&!activeUpdates.length&&<div className="empty"><h2>Brak nowych powiadomień.</h2></div>}
    {noticeHistory.length>0&&<section className="panel settings-panel"><h2>Historia</h2>{noticeHistory.map(n=><div className="diagnostic-finding" key={n.id}><strong>{n.text}</strong><small> · {new Date(n.at).toLocaleString('pl-PL')}</small>{n.details&&<p>{n.details}</p>}</div>)}<button onClick={()=>{localStorage.removeItem('leonida.noticeHistory');setNoticeHistory([]);}}>Wyczyść historię</button></section>}</>}
   {page==='Odkrywaj'&&<>
-   <form className="searchbar" onSubmit={installLink}><input aria-label="Link do moda" placeholder="Wklej link GitHub do moda…" value={pasteLink} onChange={e=>setPasteLink(e.target.value)}/><button className="primary" disabled={busy||!pasteLink.trim()}>Otwórz instalację</button></form>
+   <form className="searchbar" onSubmit={installLink}><input aria-label="Link do moda" placeholder="Wklej link GitHub lub GTA6 Mods…" value={pasteLink} onChange={e=>setPasteLink(e.target.value)}/><button className="primary" disabled={busy||!pasteLink.trim()}>Otwórz instalację</button></form>
    <section className="hero"><div className="hero-copy"><span className="eyebrow">TWOJA LEONIDA. TWOJE ZASADY.</span><h1>Odkrywaj mody GTA VI</h1><p>Przeglądaj projekty, sprawdzaj wymagania<br/>i instaluj w VODKA.</p><span className="hero-tag"><i/> Wspólny katalog modów</span></div><div className="hero-art" aria-hidden="true"><div className="sun"/><div className="coast"/><div className="palm palm-one"/><div className="palm palm-two"/><span>LEONIDA</span></div></section>
    <form className="searchbar" onSubmit={async e=>{e.preventDefault();const id=githubIdentity(query);if(id){await perform(async()=>{const data=await request('https://api.github.com/repos/'+id);inspectMod({...normalize(data),source:'GitHub'});});return;}clearCatalogCache();setTerm(query.trim());setNumber(1);setRefresh(x=>x+1);}}><Icon name="compass"/><input aria-label="Szukaj modów" placeholder="Szukaj moda lub wklej link do GitHub…" value={query} onChange={e=>setQuery(e.target.value)}/><button className="primary">Szukaj</button></form>
    <div className="filterbar"><div className="category-tabs">{categories.map(c=><button key={c} className={cat===c?'selected':''} onClick={()=>setCat(c)}>{c==='Wszystkie'?'Wszystkie mody':c}</button>)}</div><details className="filters"><summary>Filtry</summary><div><label>Sortowanie<select value={sort} onChange={e=>{setSort(e.target.value);setNumber(1);}}><option value="updated">Ostatnio aktualizowane</option><option value="stars">Popularne</option></select></label></div></details></div>
@@ -281,11 +291,18 @@ function App(){
   {conflictReport.errors.length>0&&<details><summary>Niepełny skan</summary>{conflictReport.errors.map(e=><p key={e}>{e}</p>)}</details>}
   {conflictReport.candidates.length>0&&<button className="primary full" onClick={()=>{setTestSelected(conflictReport.candidates);setConflictReport(null);setPage('Test modów');}}>Przejdź do testu podejrzanych modów</button>}
  </Dialog>}
+ {portalProjects&&<Dialog title="Wybierz projekt moda" close={()=>setPortalProjects(null)}>
+  <p>Na stronie znaleziono kilka projektów GitHub. Wybierz właściwego autora i mod.</p>
+  {portalProjects.map(id=><button key={id} onClick={()=>perform(async()=>{
+   const data=await request('https://api.github.com/repos/'+id);
+   setPortalProjects(null);setPasteLink('');await inspectMod({...normalize(data),source:'GitHub'});
+  })}>{id}</button>)}
+ </Dialog>}
  {locations&&<Dialog title="Foldery i zapisy" close={()=>setLocations(null)}>
   <p>Folder VODKA · <code>{locations.root}</code></p>
   <h3>Zależności</h3><p className="muted">Obecność plików nie potwierdza ich działania w grze.</p>
   {locations.frameworks.map(f=><div className="diagnostic-finding" key={f.name}>
-   <strong>{f.name} · {({found:'Znaleziono pliki',partial:'Niepełna instalacja',missing:'Nie znaleziono'})[f.status]}</strong>
+   <strong>{f.name}{f.version?' · '+f.version:''} · {({found:'Znaleziono pliki',partial:'Niepełna instalacja',missing:'Nie znaleziono'})[f.status]}</strong>
    {f.expected.map(p=><p key={p}><code>{p}</code> {f.found.includes(p)?'✓':'—'}</p>)}
    {f.found.map(p=><button key={p} onClick={()=>openLocation(p.replace(/[\\/][^\\/]+$/,''))}>Otwórz folder</button>)}
   </div>)}

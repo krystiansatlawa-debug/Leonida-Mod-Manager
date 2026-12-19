@@ -8,6 +8,7 @@ pub struct FrameworkLocation {
  expected:Vec<String>,
  found:Vec<String>,
  status:String,
+ version:Option<String>,
 }
 #[derive(Serialize)]
 pub struct SaveLocation { path:String, kind:String }
@@ -35,7 +36,8 @@ fn framework(root:&Path,name:&str,files:&[&str])->FrameworkLocation{
   p.is_file()
  }).map(|p|p.display().to_string()).collect();
  let status=if found.len()==files.len(){"found"}else if found.is_empty(){"missing"}else{"partial"};
- FrameworkLocation{name:name.into(),expected,found,status:status.into()}
+ let version=found.first().and_then(|p|crate::dependencies::binary_info(Path::new(p),p).version);
+ FrameworkLocation{name:name.into(),expected,found,status:status.into(),version}
 }
 fn save_dir(name:&str)->bool{
  matches!(name.to_ascii_lowercase().as_str(),"saves"|"save"|"savegames"|"savegame"|"savedata"|"save_data")
