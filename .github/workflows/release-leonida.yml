@@ -50,7 +50,7 @@ jobs:
           tagName: launcher-v__VERSION__
           releaseCommitish: ${{ github.sha }}
           releaseName: Leonida Mod Manager v__VERSION__
-          releaseBody: 'Wspólny katalog modów GTA VI, szersze wyszukiwanie i uproszczone menu. Instalator Windows.'
+          releaseBody: 'Wykrywanie zależności VISE, ScriptHook VI i ViceHook, lokalizacje zapisów gry i modów, kontrola folderów instalacji oraz obsługa linków GTA6 Mods. Instalator Windows.'
           releaseDraft: false
           prerelease: false
           args: --config src-tauri/tauri.release.json
