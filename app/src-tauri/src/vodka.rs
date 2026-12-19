@@ -54,8 +54,9 @@ fn scan_files(root:&Path,dir:&Path,depth:u8,out:&mut Vec<String>)->Result<(),Str
    if name.starts_with('.')||name.ends_with(".log")||name.ends_with(".disabled")||p.iter().any(|s|*s=="disabled"||*s==".disabled"){continue}
    let binary=name.to_ascii_lowercase();
    if p.len()==2&&!binary.ends_with(".dll")&&!binary.ends_with(".asi")&&!binary.ends_with(".luau")&&!binary.ends_with(".lua"){continue}
-   let key=if p.len()>2{format!("{}/{}",p[0],p[1])}else{file.clone()};
-   let display=if p.len()>2{p[1].to_owned()}else{name.rsplit_once('.').map(|x|x.0).unwrap_or(name).into()};
+   let offset=if p.first()==Some(&"bin"){1}else{0};
+   let key=if p.len()>offset+2{p[..offset+2].join("/")}else{file.clone()};
+   let display=if p.len()>offset+2{p[offset+1].to_owned()}else{name.rsplit_once('.').map(|x|x.0).unwrap_or(name).into()};
    let section=if p[0]=="bin"&&p.len()>1{p[1]}else{p[0]};
    let kind=match section{"plugins"=>"Wtyczka VISE","scripts"=>"Skrypt",_=>"Mod natywny"};
    groups.entry(key.clone()).or_insert_with(||ExternalMod{name:display,path:key,files:vec![],kind:kind.into()}).files.push(file);

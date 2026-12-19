@@ -1,6 +1,6 @@
 {
   "productName": "Leonida Mod Manager",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "identifier": "com.vice.modmanager",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' https://raw.githubusercontent.com https://github.com https://user-images.githubusercontent.com https://private-user-images.githubusercontent.com; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com https://git.gtahub.st https://api.mymemory.translated.net"
+      "csp": "default-src 'self'; media-src 'self' blob: data:; img-src 'self' blob: data: https://raw.githubusercontent.com https://github.com https://user-images.githubusercontent.com https://private-user-images.githubusercontent.com; connect-src blob: data: ipc: http://ipc.localhost https://api.github.com https://gitlab.com https://git.gtahub.st https://api.mymemory.translated.net"
     }
   },
   "bundle": {
