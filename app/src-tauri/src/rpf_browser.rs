@@ -30,6 +30,19 @@ pub async fn pick_file(kind:String)->Result<Option<String>,String>{
  }
  #[cfg(not(windows))] {let _=kind;Err("Wybór pliku jest dostępny w Windows.".into())}
 }
+
+#[tauri::command]
+pub async fn pick_folder()->Result<Option<String>,String>{
+ #[cfg(windows)] {
+  tauri::async_runtime::spawn_blocking(move||{
+   let script="Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write($d.SelectedPath) }";
+   let r=std::process::Command::new("powershell.exe").args(["-NoProfile","-STA","-Command",script]).output().map_err(|e|e.to_string())?;
+   if !r.status.success(){return Err("Nie można wybrać folderu.".into())}
+   let p=String::from_utf8_lossy(&r.stdout).trim().to_owned();Ok(if p.is_empty(){None}else{Some(p)})
+  }).await.map_err(|e|e.to_string())?
+ }
+ #[cfg(not(windows))] {Err("Wybór folderu jest dostępny w Windows.".into())}
+}
 fn open(exe:&str,archive:&str,nested:&[usize])->Result<(Exe,Archive),String>{
  let exe_path=PathBuf::from(exe);let archive_path=PathBuf::from(archive);
  if !exe_path.is_absolute()||!archive_path.is_absolute()||!regular(&exe_path)||!regular(&archive_path)||

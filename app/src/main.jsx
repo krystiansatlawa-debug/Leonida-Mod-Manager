@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {version} from '../package.json';
+import {Migration} from './Migration.jsx';
 import {ConfigEditor} from './ConfigEditor.jsx';
 import {RpfBrowser} from './RpfBrowser.jsx';
 import {Sidebar,Icon,pageTitle} from './Sidebar.jsx';
@@ -300,6 +301,7 @@ function App(){
   <LauncherUpdater idle={!busy&&!checking} visible={page==='Ustawienia'}/>
   {busy&&<section className="operation" role="status"><span className="spinner"/><div><strong>{status||'Przygotowywanie…'}</strong>{progress&&<progress max={progress.total||undefined} value={progress.total?progress.received:undefined}/>}</div></section>}
   {page==='Archiwa RPF'&&<RpfBrowser/>}
+  {page==='Migracja'&&<Migration/>}
   {page==='Pulpit'&&<Dashboard records={records} updates={updates} root={root} go={change} launch={launch} busy={busy} noticeCount={notifications.length+(alerts.updates?activeUpdates.length:0)}/>}
   {page==='Test modów'&&<div className="actions"><button disabled={busy||!layout} onClick={testConflicts}>Skanuj konflikty</button></div>}
   {page==='Test modów'&&<section className="panel settings-panel"><h2>Wykryj wadliwy mod</h2>
