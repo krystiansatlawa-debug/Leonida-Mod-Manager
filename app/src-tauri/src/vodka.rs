@@ -147,3 +147,35 @@ pub async fn disk_usage(app:tauri::AppHandle,path:String)->Result<Vec<DiskUsage>
   }Ok(out)
  }).await.map_err(|e|e.to_string())?
 }
+
+#[derive(Serialize)]
+pub struct DuplicateGroup {hash:String,bytes:u64,paths:Vec<String>}
+#[tauri::command]
+pub async fn scan_duplicates(path:String)->Result<Vec<DuplicateGroup>,String>{
+ let layout=resolve(Path::new(&path))?;
+ tauri::async_runtime::spawn_blocking(move||{
+  use std::collections::BTreeMap;
+  use std::io::Read;
+  use sha2::{Sha256,Digest};
+  let root=PathBuf::from(layout.root);let mut files=Vec::new();
+  for folder in ["mods","plugins","scripts"]{scan_files(&root,&root.join(folder),0,&mut files)?;}
+  let mut sizes=BTreeMap::<u64,Vec<String>>::new();
+  for file in files{
+   let p=root.join(&file);
+   if let Ok(meta)=fs::metadata(&p){if meta.len()>0&&meta.len()<=512*1024*1024{sizes.entry(meta.len()).or_default().push(file);}}
+  }
+  let mut groups=Vec::new();
+  for (size,paths) in sizes.into_iter().filter(|(_,p)|p.len()>1){
+   let mut hashes=BTreeMap::<String,Vec<String>>::new();
+   for path in paths{
+    let p=root.join(&path);if !plain_file(&p){continue}
+    let mut f=fs::File::open(p).map_err(|e|e.to_string())?;
+    let mut hash=Sha256::new();let mut buf=[0u8;65536];let mut read=0u64;
+    loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break}read+=n as u64;if read>size{return Err("Plik zmienił się podczas skanowania.".into())}hash.update(&buf[..n]);}
+    if read==size{hashes.entry(format!("{:x}",hash.finalize())).or_default().push(path);}
+   }
+   for (hash,paths) in hashes.into_iter().filter(|(_,p)|p.len()>1){groups.push(DuplicateGroup{hash,bytes:size,paths});}
+  }
+  Ok(groups)
+ }).await.map_err(|e|e.to_string())?
+}
