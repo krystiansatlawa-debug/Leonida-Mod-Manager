@@ -6,7 +6,7 @@ from .updates import check_updates
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title("Vice City Mod Manager"); self.geometry("760x480")
+        super().__init__(); self.title("Leonida Mod Manager"); self.geometry("760x480")
         self.root = tk.StringVar(); self.status = tk.StringVar(value="Wybierz folder gry")
         top = ttk.Frame(self, padding=12); top.pack(fill="x")
         ttk.Label(top, text="Folder gry:").pack(side="left")
@@ -45,3 +45,4 @@ class App(tk.Tk):
         except Exception as e: messagebox.showerror("Błąd", str(e))
 
 if __name__ == "__main__": App().mainloop()
+

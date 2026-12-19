@@ -1,6 +1,6 @@
 {
-  "productName": "VICE Mod Manager",
-  "version": "0.9.5",
+  "productName": "Leonida Mod Manager",
+  "version": "0.10.0",
   "identifier": "com.vice.modmanager",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
@@ -11,16 +11,35 @@
   "app": {
     "windows": [
       {
-        "title": "VICE Mod Manager",
+        "title": "Leonida Mod Manager",
         "width": 1100,
-        "height": 750
+        "height": 750,
+        "label": "main"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com https://git.gtahub.st https://api.mymemory.translated.net"
     }
   },
   "bundle": {
-    "active": false
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/krystiansatlawa-debug/Vice-city-Mod-manager/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
