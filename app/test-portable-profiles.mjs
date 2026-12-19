@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {exportProfile,importPreview,validatePortableProfile,makeProfile} from './src/profiles.mjs';
+const records=[{id:'one',source:{repository:'Owner/Mod',tag:'v1.2.0'}}];
+const profile=makeProfile('Test',records);
+const raw=exportProfile(profile,[]);
+assert.equal(importPreview(raw,records).matches.length,1);
+assert.equal(importPreview(raw,[]).missing.length,1);
+assert.equal(importPreview(raw,[{...records[0],source:{...records[0].source,tag:'v2'}}]).missing[0].installedTag,'v2');
+assert.throws(()=>importPreview('not json',records));
+assert.throws(()=>validatePortableProfile({format:'leonida-profile',schema:1,name:'x',mods:[{repository:'../bad',tag:'v1'}]}));
+assert.throws(()=>exportProfile({name:'Old',ids:['missing']},[]));

@@ -21,7 +21,7 @@ import {Dashboard,TestMods,themes} from './WorkspaceTools.jsx';
 import {summarizeLogs} from './diagnostic-summary.mjs';
 import {checkRequirements} from './compatibility.mjs';
 import {ModMedia,CardThumbnail} from './ModMedia.jsx';
-import {readProfiles,writeProfiles,makeProfile,switchProfile} from './profiles.mjs';
+import {readProfiles,writeProfiles,makeProfile,switchProfile,exportProfile,importPreview} from './profiles.mjs';
 import './style.css';
 const native=()=>Boolean(window.__TAURI_INTERNALS__);
 const load=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))||fallback;}catch{return fallback;}};
@@ -48,6 +48,7 @@ function App(){
  const [preview,setPreview]=useState(null),[disk,setDisk]=useState(null),[compat,setCompat]=useState(null);
  const [profileData,setProfileData]=useState(()=>root?readProfiles(root):{profiles:[],backups:{}}),[profileName,setProfileName]=useState(''),[detected,setDetected]=useState([]);
  const [conflictReport,setConflictReport]=useState(null);
+ const [share,setShare]=useState(null),[shareText,setShareText]=useState(''),[sharePreview,setSharePreview]=useState(null);
  const [locations,setLocations]=useState(null),[locationBusy,setLocationBusy]=useState(false);
  const [portalProjects,setPortalProjects]=useState(null);
  const [duplicates,setDuplicates]=useState(null),[mapOpen,setMapOpen]=useState(false),[comparison,setComparison]=useState(null),[pasteLink,setPasteLink]=useState('');
@@ -79,6 +80,24 @@ function App(){
  useEffect(()=>{setProfileData(root?readProfiles(root):{profiles:[],backups:{}});},[root]);
  useEffect(()=>{if(!native()||root)return;let cancelled=false;invoke('detect_vodka').then(paths=>{if(!cancelled)setDetected(paths);}).catch(()=>{});return()=>{cancelled=true;};},[root]);
  function saveProfiles(data){writeProfiles(root,data);setProfileData({...data,profiles:[...data.profiles],backups:{...data.backups}});}
+ function shareProfile(profile){
+  try{setShareText(exportProfile(profile,records));setSharePreview(null);setShare('export');}
+  catch(e){notify('error','Nie można wyeksportować profilu.',friendly(e));}
+ }
+ function previewProfile(){
+  try{setSharePreview(importPreview(shareText,records));}
+  catch(e){setSharePreview(null);notify('error','Nieprawidłowy profil.',friendly(e));}
+ }
+ function saveImportedProfile(){
+  if(!sharePreview||sharePreview.missing.length)return;
+  try{
+   const fresh=importPreview(shareText,records);
+   if(fresh.missing.length)throw Error('Zmieniono zainstalowane mody. Sprawdź profil ponownie.');
+   const profile=makeProfile(fresh.name,fresh.matches);
+   saveProfiles({...profileData,profiles:[...profileData.profiles,profile]});
+   setShare(null);notify('success','Zaimportowano profil. Możesz go teraz włączyć.');
+  }catch(e){notify('error','Nie można zapisać profilu.',friendly(e));}
+ }
  async function applyProfile(profile){await perform(async()=>{try{await switchProfile(profile,{records:await refreshRecords(),data:structuredClone(profileData),save:saveProfiles,invoke});notify('success','Profil został włączony.');}finally{await refreshRecords();}});}
  const activeUpdates=updates.filter(x=>x.status==='available');
  function notify(kind,text,details='',action=null){
@@ -270,7 +289,8 @@ function App(){
   {page==='Profile'&&<><div className="page-heading"><div><span className="eyebrow">ZESTAWY MODÓW</span><h1>Profile</h1><p>Zapisz aktualny zestaw i przełączaj go przed uruchomieniem gry.</p></div></div>
    {!layout?<p>Najpierw wybierz folder VODKA w ustawieniach.</p>:<><section className="panel settings-panel"><h2>Zapisz zestaw</h2><p>Profil zawiera aktualnie włączone mody zarządzane przez Leonida. Zamknij grę przed przełączaniem.</p>
    <form className="path-form" onSubmit={e=>{e.preventDefault();try{const profile=makeProfile(profileName,records);saveProfiles({...profileData,profiles:[...profileData.profiles,profile]});setProfileName('');notify('success','Zapisano profil.');}catch(err){notify('error',friendly(err));}}}><input aria-label="Nazwa profilu" placeholder="Np. Realizm" maxLength={60} value={profileName} onChange={e=>setProfileName(e.target.value)}/><button className="primary" disabled={busy||!profileName.trim()}>Zapisz profil</button></form></section>
-   {profileData.profiles.map(p=><article className="installed-row" key={p.id}><div className="installed-info"><h3>{p.name}</h3><small>{p.ids.length} modów</small></div><button className="primary" disabled={busy} onClick={()=>applyProfile(p)}>Włącz</button><button disabled={busy} onClick={()=>saveProfiles({...profileData,profiles:profileData.profiles.filter(x=>x.id!==p.id)})}>Usuń profil</button></article>)}
+   {profileData.profiles.map(p=><article className="installed-row" key={p.id}><div className="installed-info"><h3>{p.name}</h3><small>{p.ids.length} modów</small></div><button className="primary" disabled={busy} onClick={()=>applyProfile(p)}>Włącz</button><button disabled={busy} onClick={()=>shareProfile(p)}>Udostępnij</button><button disabled={busy} onClick={()=>saveProfiles({...profileData,profiles:profileData.profiles.filter(x=>x.id!==p.id)})}>Usuń profil</button></article>)}
+   <button disabled={busy} onClick={()=>{setShareText('');setSharePreview(null);setShare('import');}}>Importuj profil</button>
    <button disabled={busy||!records.length} onClick={()=>applyProfile({id:'empty',ids:[]})}>Wyłącz wszystkie zarządzane mody</button></>}</>}
   {page==='Pobrane'&&<><div className="page-heading"><div><span className="eyebrow">POBIERANIE I INSTALACJA</span><h1>Pobieranie</h1><p>Mod i jego zależności w jednej kolejce.</p></div></div>{!jobs.length?<div className="empty"><Icon name="download"/><h2>Wszystko gotowe.</h2><p>Tutaj zobaczysz postęp pobierania i instalacji.</p></div>:jobs.map(j=><article className="installed-row" key={j.id}><div className="mod-icon"><Icon name="download"/></div><div className="installed-info"><h3>{j.name}</h3><small>{({running:'Pobieranie / instalacja',done:'Zainstalowano',error:'Wymaga uwagi'})[j.status]}</small>{j.error&&<details><summary>Szczegóły błędu</summary><p>{j.error}</p></details>}</div>{j.status==='error'&&<button disabled={busy} onClick={diagnose}>Diagnozuj / napraw</button>}</article>)}</>}
   {page==='Ustawienia'&&<><div className="page-heading"><div><span className="eyebrow">PO SWOJEMU</span><h1>Ustawienia</h1><p>Wybierz VODKA. Resztą zajmie się menedżer.</p></div></div><section className="panel settings-panel"><h2>Wygląd</h2><div className="actions">{themes.map(([id,label])=><button key={id} className={theme===id?'primary':''} onClick={()=>setTheme(id)}>{label}</button>)}</div></section>
@@ -290,6 +310,17 @@ function App(){
   {conflictReport.unknownRequirements>0&&<p>Brak pełnych danych o wymaganiach: {conflictReport.unknownRequirements}.</p>}
   {conflictReport.errors.length>0&&<details><summary>Niepełny skan</summary>{conflictReport.errors.map(e=><p key={e}>{e}</p>)}</details>}
   {conflictReport.candidates.length>0&&<button className="primary full" onClick={()=>{setTestSelected(conflictReport.candidates);setConflictReport(null);setPage('Test modów');}}>Przejdź do testu podejrzanych modów</button>}
+ </Dialog>}
+ {share&&<Dialog title={share==='export'?'Udostępnij profil':'Importuj profil'} close={()=>setShare(null)}>
+  <p>{share==='export'?'Skopiuj tekst i przekaż go drugiej osobie. Profil zawiera nazwy projektów i wersje.':'Wklej tekst profilu Leonida. Sprawdzimy zgodność z zainstalowanymi modami.'}</p>
+  <textarea className="translated-guide" aria-label="Dane profilu" rows={10} value={shareText} readOnly={share==='export'} onChange={e=>{setShareText(e.target.value);setSharePreview(null);}}/>
+  {share==='export'?<button onClick={async()=>{try{await navigator.clipboard.writeText(shareText);notify('success','Skopiowano profil.');}catch{notify('info','Zaznacz tekst i skopiuj go ręcznie.');}}}>Kopiuj profil</button>:
+   <><button disabled={!shareText.trim()} onClick={previewProfile}>Sprawdź profil</button>
+    {sharePreview&&<div className="diagnostic-finding"><strong>{sharePreview.name}</strong><p>Zgodne mody · {sharePreview.matches.length}</p>
+     {sharePreview.missing.map(m=><p key={m.repository}>{m.repository} · wymagane {m.tag} · {m.installedTag?'zainstalowano '+m.installedTag:'brak'}</p>)}
+     {sharePreview.missing.length?<p>Zainstaluj brakujące wersje i sprawdź profil ponownie.</p>:<button className="primary" onClick={saveImportedProfile}>Zapisz profil</button>}
+    </div>}
+   </>}
  </Dialog>}
  {portalProjects&&<Dialog title="Wybierz projekt moda" close={()=>setPortalProjects(null)}>
   <p>Na stronie znaleziono kilka projektów GitHub. Wybierz właściwego autora i mod.</p>
