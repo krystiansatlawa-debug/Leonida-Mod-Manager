@@ -34,7 +34,7 @@ static INSTALL_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Serialize,Deserialize)]pub struct Installed{ pub(crate) id:String,pub(crate) root:String,pub(crate) files:Vec<InstalledFile>,#[serde(default)] source:Option<ReleaseSource> }
 #[derive(Serialize,Deserialize)]struct ReleaseSource{repository:String,tag:String,asset:String,archive_sha256:String,#[serde(default)]layout:Option<String>}
 fn release_source(path:&Path)->Option<ReleaseSource>{let data:serde_json::Value=serde_json::from_slice(&fs::read(path).ok()?).ok()?;let u=reqwest::Url::parse(data.get("url")?.as_str()?).ok()?;if u.scheme()!="https"||u.host_str()!=Some("github.com")||!u.username().is_empty()||u.password().is_some()||u.port().is_some(){return None}let p:Vec<_>=u.path_segments()?.collect();if p.len()!=6||p[2]!="releases"||p[3]!="download"||p.iter().any(|s|s.is_empty()){return None}let hash=data.get("sha256")?.as_str()?;if hash.len()!=64||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return None}Some(ReleaseSource{repository:format!("{}/{}",p[0],p[1]).to_ascii_lowercase(),tag:p[4].into(),asset:p[5].into(),archive_sha256:hash.into(),layout:data.get("leonida_layout").and_then(|v|v.as_str()).map(str::to_owned)})}
-#[derive(Serialize,Deserialize)]pub(crate) struct InstalledFile{pub(crate) path:String,sha256:String}
+#[derive(Serialize,Deserialize)]pub(crate) struct InstalledFile{pub(crate) path:String,sha256:String,#[serde(default)]preserve:bool}
 fn digest(p:&Path)->Result<String,String>{let mut f=fs::File::open(p).map_err(|e|e.to_string())?;let mut h=Sha256::new();let mut b=[0u8;65536];loop{let n=f.read(&mut b).map_err(|e|e.to_string())?;if n==0{break}h.update(&b[..n]);}Ok(format!("{:x}",h.finalize()))}
 fn registry(app:&tauri::AppHandle)->Result<PathBuf,String>{let p=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("installed");fs::create_dir_all(&p).map_err(|e|e.to_string())?;Ok(p)}
 fn ensure_parents(root:&Path,rel:&Path)->Result<(),String>{let mut p=root.to_path_buf();for c in rel.parent().ok_or("Brak katalogu")?.components(){if !matches!(c,std::path::Component::Normal(_)){return Err("Nieprawidłowa ścieżka".into())}p.push(c);match fs::create_dir(&p){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists&&plain_dir(&p)=>{},Err(e)=>return Err(e.to_string())}}Ok(())}
@@ -49,7 +49,7 @@ fn ensure_parents(root:&Path,rel:&Path)->Result<(),String>{let mut p=root.to_pat
  if entries.is_empty()||entries.iter().any(|e|e.status!="new_file"){return Err("Instalacja zablokowana: konflikt, loader lub nieznana struktura.".into())}
  let install_id=uuid::Uuid::new_v4().to_string();let journal=reg.join(format!("{install_id}.json"));let mut record=Installed{id:install_id,root:root.to_string_lossy().into_owned(),files:vec![],source:release_source(&base.with_extension("json"))};
  let mut created:Vec<PathBuf>=vec![];
- let result=(||->Result<(),String>{for e in entries{let rel=Path::new(&e.path);if inspect(&root,rel)!="new_file"{return Err("Nowy konflikt".into())}ensure_parents(&root,rel)?;let src=base.join(rel);let hash=digest(&src)?;let dst=root.join(rel);let mut input=fs::File::open(src).map_err(|e|e.to_string())?;let mut output=fs::OpenOptions::new().write(true).create_new(true).open(&dst).map_err(|e|e.to_string())?;created.push(dst.clone());std::io::copy(&mut input,&mut output).map_err(|e|e.to_string())?;output.sync_all().map_err(|e|e.to_string())?;drop(output);if digest(&dst)?!=hash{return Err("Niezgodna suma pliku".into())}record.files.push(InstalledFile{path:e.path,sha256:hash});}
+ let result=(||->Result<(),String>{for e in entries{let rel=Path::new(&e.path);if inspect(&root,rel)!="new_file"{return Err("Nowy konflikt".into())}ensure_parents(&root,rel)?;let src=base.join(rel);let hash=digest(&src)?;let dst=root.join(rel);let mut input=fs::File::open(src).map_err(|e|e.to_string())?;let mut output=fs::OpenOptions::new().write(true).create_new(true).open(&dst).map_err(|e|e.to_string())?;created.push(dst.clone());std::io::copy(&mut input,&mut output).map_err(|e|e.to_string())?;output.sync_all().map_err(|e|e.to_string())?;drop(output);if digest(&dst)?!=hash{return Err("Niezgodna suma pliku".into())}record.files.push(InstalledFile{path:e.path,sha256:hash,preserve:false});}
  let data=serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?;let mut j=fs::OpenOptions::new().write(true).create_new(true).open(&journal).map_err(|e|e.to_string())?;j.write_all(&data).map_err(|e|e.to_string())?;j.sync_all().map_err(|e|e.to_string())?;Ok(())})();
  if let Err(e)=result{let mut failures=vec![];for p in created.iter().rev(){if fs::remove_file(p).is_err(){failures.push(p.display().to_string())}}let _=fs::remove_file(journal);return Err(format!("{e}; nieusunięte pliki: {}",failures.join(", ")))}
  Ok(format!("Zainstalowano {} nowych plików. ID: {}",record.files.len(),record.id))
@@ -83,7 +83,7 @@ fn replace_checked(dst:&Path,src:&Path,expected:&str)->Result<(),String>{
  tauri::async_runtime::spawn_blocking(move||{let _lock=INSTALL_LOCK.lock().map_err(|_|"Lock error")?;let journal=reg.join(format!("{id}.json"));if !regular(&journal)||!plain_dir(&base){return Err("Brak instalacji lub archiwum".into())}let mut record:Installed=serde_json::from_slice(&fs::read(&journal).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;let old=record.source.as_ref().ok_or("Nieznane źródło instalacji")?;let new=release_source(&base.with_extension("json")).ok_or("Nieznane źródło aktualizacji")?;if old.repository!=new.repository||old.tag==new.tag{return Err("Niezgodne repozytorium lub ta sama wersja".into())}let root=PathBuf::from(&record.root);if !root.is_absolute()||!plain_dir(&root){return Err("Nieprawidłowy katalog gry".into())}
  let mut entries=vec![];walk(&base,&base,&root,&mut entries)?;if entries.len()!=record.files.len()||entries.iter().any(|e|e.status!="conflict"||!record.files.iter().any(|f|f.path==e.path)){return Err("Aktualizacja zmienia zestaw plików lub loader; wymagana ręczna analiza".into())}
  let backup_dir=local.join("backups").join(&bid);let mut work=vec![];for f in &record.files{let rel=Path::new(&f.path);let dst=owned_path(&root,rel)?;let src=owned_path(&base,rel)?;let bak=owned_path(&backup_dir,rel)?;if digest(&dst)?!=f.sha256||digest(&bak)?!=f.sha256{return Err(format!("Zmieniony plik: {}",f.path))}work.push((dst,src,bak,f.sha256.clone()));}
- let mut changed=Vec::new();let result=(||->Result<(),String>{for (i,(dst,src,_,old_hash)) in work.iter().enumerate(){let new_hash=digest(src)?;replace_checked(dst,src,old_hash)?;changed.push((i,new_hash.clone()));record.files[i].sha256=new_hash;}record.source=Some(new);let tmp=reg.join(format!("{id}.{}.tmp",uuid::Uuid::new_v4()));let data=serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?;let mut j=fs::OpenOptions::new().create_new(true).write(true).open(&tmp).map_err(|e|e.to_string())?;j.write_all(&data).map_err(|e|e.to_string())?;j.sync_all().map_err(|e|e.to_string())?;drop(j);fs::rename(tmp,&journal).map_err(|e|e.to_string())?;Ok(())})();if let Err(e)=result{let mut failures=vec![];for (i,h) in changed.iter().rev(){let (dst,_,bak,_)=&work[*i];if replace_checked(dst,bak,h).is_err(){failures.push(dst.display().to_string())}}return Err(format!("{e}; kopia {bid}; nieprzywrócone: {}",failures.join(", ")))}Ok(format!("Zaktualizowano {} plików; kopia {bid}",work.len()))}).await.map_err(|e|e.to_string())?
+ let mut changed=Vec::new();let result=(||->Result<(),String>{for (i,(dst,src,_,old_hash)) in work.iter().enumerate(){if record.files[i].preserve{continue}let new_hash=digest(src)?;replace_checked(dst,src,old_hash)?;changed.push((i,new_hash.clone()));record.files[i].sha256=new_hash;}record.source=Some(new);let tmp=reg.join(format!("{id}.{}.tmp",uuid::Uuid::new_v4()));let data=serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?;let mut j=fs::OpenOptions::new().create_new(true).write(true).open(&tmp).map_err(|e|e.to_string())?;j.write_all(&data).map_err(|e|e.to_string())?;j.sync_all().map_err(|e|e.to_string())?;drop(j);fs::rename(tmp,&journal).map_err(|e|e.to_string())?;Ok(())})();if let Err(e)=result{let mut failures=vec![];for (i,h) in changed.iter().rev(){let (dst,_,bak,_)=&work[*i];if replace_checked(dst,bak,h).is_err(){failures.push(dst.display().to_string())}}return Err(format!("{e}; kopia {bid}; nieprzywrócone: {}",failures.join(", ")))}Ok(format!("Zaktualizowano {} plików; kopia {bid}",work.len()))}).await.map_err(|e|e.to_string())?
 }
 
 #[tauri::command]pub async fn disable_mod(app:tauri::AppHandle,install_id:String)->Result<String,String>{
@@ -151,5 +151,62 @@ fn copy_new(src:&Path,dst:&Path)->Result<(),String>{if !regular(src){return Err(
   let result=(||->Result<(),String>{for (rel,src) in work{if inspect(&root,&rel)!="new_file"{return Err("Plik pojawił się podczas naprawy".into())}ensure_parents(&root,&rel)?;let dst=root.join(&rel);copy_new(&src,&dst)?;created.push(dst);}Ok(())})();
   if let Err(e)=result{let mut failures=vec![];for p in created.iter().rev(){if fs::remove_file(p).is_err(){failures.push(p.display().to_string())}}return Err(format!("{e}; nieusunięte pliki: {}",failures.join(", ")))}
   Ok(format!("Przywrócono {} brakujących plików. Zachowano pozostałe pliki.",created.len()))
+ }).await.map_err(|e|e.to_string())?
+}
+
+
+// Configuration edits are limited to registered text files and backed up before writing.
+fn config_file(path:&str)->bool{
+ matches!(Path::new(path).extension().and_then(|s|s.to_str()).map(|s|s.to_ascii_lowercase()).as_deref(),Some("ini"|"cfg"|"json"|"toml"|"xml"|"meta"))
+}
+#[derive(Serialize)]pub struct ConfigText{text:String,hash:String}
+#[tauri::command]
+pub async fn read_mod_config(app:tauri::AppHandle,install_id:String,path:String)->Result<ConfigText,String>{
+ let id=uuid::Uuid::parse_str(&install_id).map_err(|e|e.to_string())?.to_string();
+ let reg=registry(&app)?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=INSTALL_LOCK.lock().map_err(|_|"Lock error")?;
+  let manifest=reg.join(format!("{id}.json"));if !regular(&manifest)||!config_file(&path){return Err("Niedozwolony plik konfiguracji.".into())}
+  let record:Installed=serde_json::from_slice(&fs::read(manifest).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+  let file=record.files.iter().find(|f|f.path==path).ok_or("Plik nie należy do moda.")?;
+  let p=owned_path(Path::new(&record.root),Path::new(&path))?;
+  if fs::metadata(&p).map_err(|e|e.to_string())?.len()>262144{return Err("Plik jest zbyt duży do edycji.".into())}
+  let bytes=fs::read(&p).map_err(|e|e.to_string())?;
+  let hash=digest(&p)?;if hash!=file.sha256{return Err("Plik zmieniono poza Leonidą. Sprawdź jego stan.".into())}
+  let text=String::from_utf8(bytes).map_err(|_|"Obsługiwane są pliki UTF-8.")?;
+  Ok(ConfigText{text,hash})
+ }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn write_mod_config(app:tauri::AppHandle,install_id:String,path:String,text:String,expected:String)->Result<(),String>{
+ crate::vodka::ensure_game_stopped()?;
+ if text.len()>262144||!config_file(&path){return Err("Nieprawidłowa konfiguracja.".into())}
+ let id=uuid::Uuid::parse_str(&install_id).map_err(|e|e.to_string())?.to_string();
+ let reg=registry(&app)?;let local=app.path().app_local_data_dir().map_err(|e|e.to_string())?;
+ let backup=backup_mod(app.clone(),id.clone()).await?;
+ let bid=backup.strip_prefix("Kopia zapasowa: ").ok_or("Brak kopii.")?.to_owned();
+ tauri::async_runtime::spawn_blocking(move||{
+  let _lock=INSTALL_LOCK.lock().map_err(|_|"Lock error")?;
+  let journal=reg.join(format!("{id}.json"));if !regular(&journal){return Err("Brak instalacji.".into())}
+  let mut record:Installed=serde_json::from_slice(&fs::read(&journal).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+  let i=record.files.iter().position(|f|f.path==path).ok_or("Plik nie należy do moda.")?;
+  let dst=owned_path(Path::new(&record.root),Path::new(&path))?;
+  let safe=owned_path(&local.join("backups").join(&bid),Path::new(&path))?;
+  if record.files[i].sha256!=expected||digest(&dst)?!=expected||digest(&safe)?!=expected{return Err("Konflikt wersji pliku.".into())}
+  let tmp=dst.with_file_name(format!(".leonida-{}.tmp",uuid::Uuid::new_v4()));
+  let result=(||->Result<(),String>{
+   let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&tmp).map_err(|e|e.to_string())?;
+   f.write_all(text.as_bytes()).map_err(|e|e.to_string())?;f.sync_all().map_err(|e|e.to_string())?;drop(f);
+   let hash=digest(&tmp)?;replace_checked(&dst,&tmp,&expected)?;
+   record.files[i].sha256=hash.clone();record.files[i].preserve=true;
+   let jtmp=reg.join(format!("{id}.{}.tmp",uuid::Uuid::new_v4()));
+   let save=(||->Result<(),String>{
+    let mut j=fs::OpenOptions::new().create_new(true).write(true).open(&jtmp).map_err(|e|e.to_string())?;
+    j.write_all(&serde_json::to_vec_pretty(&record).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    j.sync_all().map_err(|e|e.to_string())?;drop(j);fs::rename(&jtmp,&journal).map_err(|e|e.to_string())
+   })();
+   if let Err(e)=save{let _=fs::remove_file(&jtmp);replace_checked(&dst,&safe,&hash).map_err(|r|format!("{e}; cofnięcie: {r}; kopia {bid}"))?;return Err(e)}
+   Ok(())
+  })();let _=fs::remove_file(tmp);result
  }).await.map_err(|e|e.to_string())?
 }

@@ -3,6 +3,8 @@ import {createRoot} from 'react-dom/client';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {version} from '../package.json';
+import {ConfigEditor} from './ConfigEditor.jsx';
+import {RpfBrowser} from './RpfBrowser.jsx';
 import {Sidebar,Icon,pageTitle} from './Sidebar.jsx';
 import {LauncherUpdater} from './LauncherUpdater.jsx';
 import {cachedCatalog as catalog,clearCatalogCache} from './catalog-cache.mjs';
@@ -17,6 +19,7 @@ import {summary,polishDescription} from './descriptions.mjs';
 import {DependencyMap,ReleaseComparison} from './LibraryInsights.jsx';
 import {buildConflictReport} from './conflict-report.mjs';
 import {ModStats,ModInfo} from './ModInfo.jsx';
+import {isolationRound,isolationAnswer} from './isolation.mjs';
 import {Dashboard,TestMods,themes} from './WorkspaceTools.jsx';
 import {summarizeLogs} from './diagnostic-summary.mjs';
 import {checkRequirements} from './compatibility.mjs';
@@ -48,6 +51,7 @@ function App(){
  const [preview,setPreview]=useState(null),[disk,setDisk]=useState(null),[compat,setCompat]=useState(null);
  const [profileData,setProfileData]=useState(()=>root?readProfiles(root):{profiles:[],backups:{}}),[profileName,setProfileName]=useState(''),[detected,setDetected]=useState([]);
  const [conflictReport,setConflictReport]=useState(null);
+ const [configRecord,setConfigRecord]=useState(null);
  const [share,setShare]=useState(null),[shareText,setShareText]=useState(''),[sharePreview,setSharePreview]=useState(null);
  const [locations,setLocations]=useState(null),[locationBusy,setLocationBusy]=useState(false);
  const [portalProjects,setPortalProjects]=useState(null);
@@ -56,9 +60,43 @@ function App(){
  const [theme,setTheme]=useState(localStorage.getItem('leonida.theme')||'leonida');
  const [alerts,setAlerts]=useState(()=>load('leonida.alerts',{updates:true,logs:true}));
  const [testSelected,setTestSelected]=useState([]),[testSession,setTestSession]=useState({});
+ const [isolation,setIsolation]=useState(null);
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('leonida.theme',theme);},[theme]);
- useEffect(()=>{if(!root){setTestSession({});return;}setTestSession(load('leonida.test.'+root,{}));setTestSelected([]);},[root]);
+ useEffect(()=>{if(!root){setTestSession({});return;}setTestSession(load('leonida.test.'+root,{}));setIsolation(load('leonida.isolation.'+root,null));setTestSelected([]);},[root]);
  function saveTest(data){localStorage.setItem('leonida.test.'+root,JSON.stringify(data));setTestSession({...data});}
+ function saveIsolation(next){
+  if(next)localStorage.setItem('leonida.isolation.'+root,JSON.stringify(next));
+  else localStorage.removeItem('leonida.isolation.'+root);
+  setIsolation(next);
+ }
+ async function setIsolationRound(next){
+  // Save each backup immediately so an interrupted test can be restored.
+  const data={...load('leonida.test.'+root,{})};
+  for(const [id,item] of Object.entries(data)){
+   await invoke('enable_mod',{backupId:item.backup});delete data[id];saveTest(data);
+  }
+  saveIsolation({...next,ready:false});
+  for(const id of next.disabled){
+   const record=recordsRef.current.find(r=>r.id===id);
+   if(!record)throw Error('Mod nie jest już aktywny: '+id);
+   const result=await invoke('disable_mod',{installId:id});
+   const backup=String(result).match(/Kopia: ([0-9a-f-]{36})/i)?.[1];
+   if(!backup)throw Error('Nie rozpoznano kopii.');
+   data[id]={backup,name:record.source?.repository||id};saveTest(data);
+  }
+  saveIsolation({...next,ready:true});
+ }
+ async function startIsolation(){await perform(async()=>{
+  if(Object.keys(testSession).length)throw Error('Najpierw przywróć mody z poprzedniego testu.');
+  const ids=testSelected.length>=2?testSelected:recordsRef.current.map(r=>r.id);
+  if(ids.length<2)throw Error('Potrzeba co najmniej dwóch aktywnych modów.');
+  try{await setIsolationRound(isolationRound(ids));}finally{await refreshRecords();}
+ });}
+ async function answerIsolation(crashed){await perform(async()=>{
+  if(!isolation?.ready)return;
+  try{await setIsolationRound(isolationAnswer(isolation,crashed));}finally{await refreshRecords();}
+ });}
+ async function stopIsolation(){await restoreTest();if(!Object.keys(load('leonida.test.'+root,{})).length)saveIsolation(null);}
  async function startTest(){await perform(async()=>{
   const data={...testSession};
   try{for(const id of testSelected){const record=recordsRef.current.find(r=>r.id===id);if(!record||data[id])continue;
@@ -261,8 +299,19 @@ function App(){
   <div className="notifications" aria-live="polite">{alerts.updates&&activeUpdates.length>0&&<div className="notice update-notice"><Icon name="refresh"/><div><strong>{activeUpdates.length===1?'Dostępna aktualizacja moda':`Dostępne aktualizacje: ${activeUpdates.length}`}</strong><p>Nowe wersje są gotowe do pobrania.</p></div><button className="primary" disabled={busy} onClick={updateAll}>Aktualizuj wszystkie</button></div>}{notifications.map(n=><div key={n.id} className={'notice '+n.kind} role={n.kind==='error'?'alert':undefined}><span className="notice-icon">{n.kind==='error'?'!':'✓'}</span><div><strong>{n.text}</strong>{n.details&&<details><summary>Szczegóły</summary><pre>{n.details}</pre></details>}</div>{n.action==='diagnose'&&root&&<button disabled={busy} onClick={diagnose}>Diagnozuj / napraw</button>}<button className="icon-button" aria-label="Zamknij powiadomienie" onClick={()=>setNotifications(old=>old.filter(x=>x.id!==n.id))}>×</button></div>)}</div>
   <LauncherUpdater idle={!busy&&!checking} visible={page==='Ustawienia'}/>
   {busy&&<section className="operation" role="status"><span className="spinner"/><div><strong>{status||'Przygotowywanie…'}</strong>{progress&&<progress max={progress.total||undefined} value={progress.total?progress.received:undefined}/>}</div></section>}
+  {page==='Archiwa RPF'&&<RpfBrowser/>}
   {page==='Pulpit'&&<Dashboard records={records} updates={updates} root={root} go={change} launch={launch} busy={busy} noticeCount={notifications.length+(alerts.updates?activeUpdates.length:0)}/>}
   {page==='Test modów'&&<div className="actions"><button disabled={busy||!layout} onClick={testConflicts}>Skanuj konflikty</button></div>}
+  {page==='Test modów'&&<section className="panel settings-panel"><h2>Wykryj wadliwy mod</h2>
+   <p>Testuj połowy zestawu. Po każdej próbie odpowiedz, czy gra się zawiesiła. Zamknij grę przed zmianą zestawu.</p>
+   {!isolation?<button disabled={busy||!layout||records.length<2||Object.keys(testSession).length>0} onClick={startIsolation}>Rozpocznij test połówek</button>:<>
+    {isolation.suspect?<p>Podejrzany mod · {records.find(r=>r.id===isolation.suspect)?.source?.repository||isolation.suspect}. Potwierdź wynik, testując go osobno.</p>:
+     <><p>Pozostało kandydatów · {isolation.candidates.length}</p><div className="actions">
+      <button disabled={busy||!isolation.ready} onClick={launch}>Uruchom VODKA</button>
+      <button disabled={busy||!isolation.ready} onClick={()=>answerIsolation(true)}>Gra się zawiesiła</button>
+      <button disabled={busy||!isolation.ready} onClick={()=>answerIsolation(false)}>Gra działa</button></div></>}
+    <button disabled={busy} onClick={stopIsolation}>Zakończ i przywróć mody</button></>}
+  </section>}
   {page==='Test modów'&&<TestMods records={records} session={testSession} selected={testSelected} setSelected={setTestSelected} busy={busy||!layout} start={startTest} restore={restoreTest} launch={launch}/>}
   {page==='Powiadomienia'&&<><div className="page-heading"><div><span className="eyebrow">CENTRUM ZDARZEŃ</span><h1>Powiadomienia</h1><p>Aktualizacje i komunikaty wymagające uwagi.</p></div></div>
    {activeUpdates.length>0&&<section className="panel settings-panel"><h2>Dostępne aktualizacje · {activeUpdates.length}</h2><button className="primary" disabled={busy} onClick={updateAll}>Aktualizuj wszystkie</button></section>}
@@ -282,7 +331,7 @@ function App(){
   </>}
   {page==='Zainstalowane'&&<><div className="page-heading"><div><span className="eyebrow">TWOJA BIBLIOTEKA</span><h1>Moje mody</h1><p>Wszystko, co dodaje coś do Twojej gry.</p></div><div className="actions"><button disabled={busy||!layout} onClick={checkCompatibility}>Sprawdź zgodność</button><button disabled={busy||!layout} onClick={testConflicts}>Test konfliktów</button><button disabled={busy||!layout} onClick={findDuplicates}>Wykryj duplikaty</button><button disabled={!records.length} onClick={()=>setMapOpen(true)}>Mapa zależności</button><button disabled={!layout||locationBusy} onClick={showLocations}>Foldery i zapisy</button><button disabled={busy||checking||!records.length} onClick={()=>checkInstalled()}>{checking?'Sprawdzanie…':'Sprawdź aktualizacje'}</button><button disabled={busy||!layout||scanning} onClick={scanExisting}>Wyszukaj zainstalowane mody</button></div></div>
    {!records.length&&!external.length&&<div className="empty"><Icon name="library"/><h2>Twoja kolekcja zaczyna się tutaj.</h2><p>Zainstaluj pierwszy mod lub przeskanuj folder VODKA.</p><button className="primary" onClick={()=>change('Odkrywaj')}>Odkrywaj mody</button></div>}
-   <div className="installed-list">{records.map(r=>{const update=updates.find(x=>x.id===r.id);return <article className="installed-row" key={r.id}><div className="mod-icon"><Icon name="library"/></div><div className="installed-info"><h3>{r.source?.repository.split('/')[1]||'Mod bez nazwy'}</h3><small>{r.source?.tag||'Wersja nieznana'} · {r.files.length} plików</small>{update?.status==='available'&&<p className="update-label">Nowa wersja: {update.latest}</p>}{update&&['error','unknown','review'].includes(update.status)&&<p className="muted">{update.message||'Nie można ustalić wersji.'}</p>}</div>{update?.status==='available'&&<button className="primary" disabled={busy} onClick={()=>perform(()=>updateOne(update))}>Aktualizuj</button>}<details className="row-details"><summary>Więcej</summary><div><button disabled={busy||!r.source} onClick={()=>compareRelease(r,update)}>Porównaj wydania</button><button disabled={busy} onClick={()=>perform(async()=>{const text=await invoke('backup_mod',{installId:r.id});notify('success','Utworzono kopię zapasową.',text);})}>Utwórz kopię</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await refreshRecords();notify('success','Mod wyłączony. Kopię zapasową zachowano.');})}>Wyłącz mod</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await invoke('uninstall_disabled',{installId:r.id});await refreshRecords();notify('success','Mod odinstalowany. Kopię zapasową zachowano.');})}>Odinstaluj</button><button disabled={busy||!r.source} onClick={()=>inspectMod({name:r.source.repository.split('/')[1],fullName:r.source.repository,url:'https://github.com/'+r.source.repository,source:'GitHub',installId:r.id})}>Ustawienia instalacji</button><details><summary>Pliki</summary>{r.files.map(f=><div key={f.path}>{f.path}</div>)}</details></div></details></article>})}
+   <div className="installed-list">{records.map(r=>{const update=updates.find(x=>x.id===r.id);return <article className="installed-row" key={r.id}><div className="mod-icon"><Icon name="library"/></div><div className="installed-info"><h3>{r.source?.repository.split('/')[1]||'Mod bez nazwy'}</h3><small>{r.source?.tag||'Wersja nieznana'} · {r.files.length} plików</small>{update?.status==='available'&&<p className="update-label">Nowa wersja: {update.latest}</p>}{update&&['error','unknown','review'].includes(update.status)&&<p className="muted">{update.message||'Nie można ustalić wersji.'}</p>}</div>{update?.status==='available'&&<button className="primary" disabled={busy} onClick={()=>perform(()=>updateOne(update))}>Aktualizuj</button>}<details className="row-details"><summary>Więcej</summary><div><button disabled={busy||!r.source} onClick={()=>compareRelease(r,update)}>Porównaj wydania</button><button disabled={busy} onClick={()=>perform(async()=>{const text=await invoke('backup_mod',{installId:r.id});notify('success','Utworzono kopię zapasową.',text);})}>Utwórz kopię</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await refreshRecords();notify('success','Mod wyłączony. Kopię zapasową zachowano.');})}>Wyłącz mod</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await invoke('uninstall_disabled',{installId:r.id});await refreshRecords();notify('success','Mod odinstalowany. Kopię zapasową zachowano.');})}>Odinstaluj</button><button disabled={busy||!r.source} onClick={()=>inspectMod({name:r.source.repository.split('/')[1],fullName:r.source.repository,url:'https://github.com/'+r.source.repository,source:'GitHub',installId:r.id})}>Ustawienia instalacji</button><button disabled={busy} onClick={()=>setConfigRecord(r)}>Edytuj konfigurację</button><details><summary>Pliki</summary>{r.files.map(f=><div key={f.path}>{f.path}</div>)}</details></div></details></article>})}
    {external.map(r=><article className="installed-row" key={r.path}><div className="mod-icon external"><Icon name="library"/></div><div className="installed-info"><h3>{r.name}</h3><small>{r.kind} · Dodany ręcznie · Wersja nieznana</small></div><details className="row-details"><summary>Pliki</summary><div>{r.files.map(f=><div key={f}>{f}</div>)}<p>Do sprawdzania aktualizacji potrzebne są źródło i wersja tego moda. Pliki nie zostały zmienione.</p></div></details></article>)}</div>
    {status&&!busy&&<p role="status" className="muted">{status}</p>}
   </>}
@@ -310,6 +359,9 @@ function App(){
   {conflictReport.unknownRequirements>0&&<p>Brak pełnych danych o wymaganiach: {conflictReport.unknownRequirements}.</p>}
   {conflictReport.errors.length>0&&<details><summary>Niepełny skan</summary>{conflictReport.errors.map(e=><p key={e}>{e}</p>)}</details>}
   {conflictReport.candidates.length>0&&<button className="primary full" onClick={()=>{setTestSelected(conflictReport.candidates);setConflictReport(null);setPage('Test modów');}}>Przejdź do testu podejrzanych modów</button>}
+ </Dialog>}
+ {configRecord&&<Dialog title="Konfiguracja moda" close={()=>setConfigRecord(null)}>
+  <ConfigEditor record={configRecord} close={()=>setConfigRecord(null)} onDone={async()=>{await refreshRecords();notify('success','Zapisano konfigurację.');}}/>
  </Dialog>}
  {share&&<Dialog title={share==='export'?'Udostępnij profil':'Importuj profil'} close={()=>setShare(null)}>
   <p>{share==='export'?'Skopiuj tekst i przekaż go drugiej osobie. Profil zawiera nazwy projektów i wersje.':'Wklej tekst profilu Leonida. Sprawdzimy zgodność z zainstalowanymi modami.'}</p>

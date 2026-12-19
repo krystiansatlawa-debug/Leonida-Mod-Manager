@@ -21,3 +21,6 @@ scraper = "0.22"
 
 
 tauri-plugin-updater = "2"
+
+# Read-only RPF9 support, MIT licensed.
+vicerpf-core = "=0.6.0"

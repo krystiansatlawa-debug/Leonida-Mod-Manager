@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {isolationRound,isolationAnswer} from './src/isolation.mjs';
+let round=isolationRound(['a','b','c','d','e']);
+assert.deepEqual(round.disabled,['a','b']);
+round=isolationAnswer(round,true);
+assert.deepEqual(round.candidates,['c','d','e']);
+round=isolationAnswer(round,false);
+assert.equal(round.suspect,'c');
+assert.throws(()=>isolationAnswer(round,true));
+assert.equal(isolationRound([]).suspect,null);
