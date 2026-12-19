@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::time::Duration;
-const HOSTS:&[&str]=&["viper-mods.com","www.viper-mods.com","gtavimods.org","www.gtavimods.org","vicemods.net","www.vicemods.net"];
+const HOSTS:&[&str]=&["gta6-mods.fr","www.gta6-mods.fr","viper-mods.com","www.viper-mods.com","gtavimods.org","www.gtavimods.org","vicemods.net","www.vicemods.net"];
 fn allowed(u:&reqwest::Url)->bool{u.scheme()=="https"&&u.username().is_empty()&&u.password().is_none()&&u.port().is_none()&&u.host_str().is_some_and(|h|HOSTS.contains(&h))}
 #[derive(Serialize)]pub struct Found{url:String,origin:String}
 #[tauri::command]pub async fn discover_portal(url:String)->Result<Vec<Found>,String>{
@@ -19,3 +19,4 @@ fn extract(html:&str,origin:&str)->Vec<Found>{
  }seen.into_iter().map(|url|Found{url,origin:origin.into()}).collect()
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn links(){let x=extract(r#"<a href="https://github.com/A/B/releases">a</a><a href="https://github.com/a/b">b</a><a href="https://evil.test/a/b">x</a>"#,"https://viper-mods.com/");assert_eq!(x.len(),1);assert_eq!(x[0].url,"https://github.com/a/b");}}
+

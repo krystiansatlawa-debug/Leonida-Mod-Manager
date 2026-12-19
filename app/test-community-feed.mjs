@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {feedItems,communityFeed} from './src/community-feed.mjs';
+import {searchVariants} from './src/github.mjs';
+const entry={name:'Boat',summary:'Marina',repo:'https://github.com/Test/Boat',status:'verified',targets:['pc-port']};
+const data={schema_version:1,generated_at:'2026-12-03',entries:[entry,entry,{...entry,status:'placeholder'},{...entry,repo:'https://evil.test/Test/Boat'},{...entry,repo:'https://github.com/Test/Console',targets:['ps5-jailbreak']}]};
+assert.equal(feedItems(data,'marina').items.length,1);
+assert.equal(feedItems(data,'missing').items.length,0);
+assert.throws(()=>feedItems({schema_version:2}));
+assert.equal(searchVariants('boat',2).length,3);
+assert.equal(new URL(searchVariants('boat',2)[0]).searchParams.get('page'),'2');
+const content=Buffer.from(JSON.stringify(data)).toString('base64');
+assert.equal((await communityFeed(async()=>({encoding:'base64',size:100,content}),null,'boat',1,'updated')).items.length,1);

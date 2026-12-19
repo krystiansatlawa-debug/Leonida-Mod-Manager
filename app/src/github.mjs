@@ -19,3 +19,12 @@ export async function request(url,signal){
  }catch(e){if(controller.signal.aborted&&!signal?.aborted)throw Error(label+': przekroczono czas oczekiwania.');throw e;}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
+
+// Search common spellings separately because GitHub treats repository search terms as AND.
+export function searchVariants(query='',page=1,sort='updated'){
+ const term=query.trim().slice(0,120).replace(/[^\p{L}\p{N} _.-]/gu,' ').trim();
+ return ['"GTA VI"','"GTA 6"','GTAVI'].map(name=>{
+  const q=name+' in:name,description,readme'+(term?' '+term:'');
+  return 'https://api.github.com/search/repositories?'+new URLSearchParams({q,sort,order:'desc',per_page:'8',page:String(page)});
+ });
+}
