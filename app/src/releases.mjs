@@ -33,18 +33,20 @@ export async function enrichVersions(items,signal,fetcher=request) {
  }));return out;
 }
 export async function installedUpdates(records,signal,fetcher=request){
- const rows=[];const seen=new Set();
- for(const mod of records){
-  if(signal?.aborted)throw Error('Anulowano');
-  const source=mod.source;
-  if(!source?.repository||!source?.tag){rows.push({id:mod.id,status:'unknown',message:'Brak zapisanego źródła lub wersji.'});continue;}
-  const key=source.repository.toLowerCase();if(seen.has(key))continue;seen.add(key);
-  try{
-   const release=await newestRelease({source:'GitHub',fullName:source.repository},signal,fetcher,true);
-   const comparison=compareVersions(release?.tag_name,source.tag);
-   // Unknown tag formats require manual review; never silently downgrade.
-   const status=!release?'unknown':release.tag_name===source.tag||comparison===0?'current':comparison===1?'available':comparison===-1?'newer_installed':'review';
-   rows.push({id:mod.id,repository:source.repository,current:source.tag,latest:release?.tag_name,release,status,message:status==='review'?'Nie można automatycznie porównać oznaczeń wydań.':''});
-  }catch(e){if(signal?.aborted)throw e;rows.push({id:mod.id,repository:source.repository,status:'error',message:String(e)});}
- }return rows;
+ const rows=new Array(records.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(4,records.length)},async()=>{
+  while(next<records.length){
+   const index=next++,mod=records[index];
+   if(signal?.aborted)throw Error('Anulowano');
+   const source=mod.source;
+   if(!source?.repository||!source?.tag){rows[index]={id:mod.id,status:'unknown',message:'Brak zapisanego źródła lub wersji.'};continue;}
+   try{
+    const release=await newestRelease({source:'GitHub',fullName:source.repository},signal,fetcher,true);
+    const comparison=compareVersions(release?.tag_name,source.tag);
+    const status=!release?'unknown':release.tag_name===source.tag||comparison===0?'current':comparison===1?'available':comparison===-1?'newer_installed':'review';
+    rows[index]={id:mod.id,repository:source.repository,current:source.tag,latest:release?.tag_name,release,status,message:status==='review'?'Nie można automatycznie porównać oznaczeń wydań.':''};
+   }catch(e){if(signal?.aborted)throw e;rows[index]={id:mod.id,repository:source.repository,status:'error',message:String(e)};}
+  }
+ }));
+ return rows;
 }

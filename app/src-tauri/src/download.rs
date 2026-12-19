@@ -24,7 +24,8 @@ async fn run(app:&tauri::AppHandle,state:&DownloadState,url:&str,expected:u64)->
  let u=reqwest::Url::parse(url).map_err(|e|e.to_string())?;
  if !valid_url(&u,true)||expected>LIMIT{return Err("Niedozwolony adres lub rozmiar.".into())}
  let client=reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(1800)).redirect(reqwest::redirect::Policy::custom(|a|{if a.previous().len()<8&&valid_url(a.url(),false){a.follow()}else{a.error("Niedozwolone przekierowanie")}})).build().map_err(|e|e.to_string())?;
- let mut response=client.get(u).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?;
+ let mut response=client.get(u.clone()).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?;
+ let etag=response.headers().get(reqwest::header::ETAG).and_then(|v|v.to_str().ok()).filter(|v|v.starts_with('"')&&!v.starts_with("W/")).map(str::to_owned);
  let total=response.content_length().or(if expected>0{Some(expected)}else{None});
  if total.unwrap_or(0)>LIMIT{return Err("Plik przekracza limit 2 GiB.".into())}
  let dir=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("downloads");tokio::fs::create_dir_all(&dir).await.map_err(|e|e.to_string())?;
@@ -32,12 +33,33 @@ async fn run(app:&tauri::AppHandle,state:&DownloadState,url:&str,expected:u64)->
  let outcome:Result<String,String>=async{
  let mut file=tokio::fs::OpenOptions::new().write(true).create_new(true).open(&temp).await.map_err(|e|e.to_string())?;
  let mut hash=Sha256::new();let mut received=0u64;
- loop {if state.cancel.load(Ordering::SeqCst){return Err("Anulowano.".into())}
- let chunk=match tokio::time::timeout(Duration::from_secs(20),response.chunk()).await{Ok(r)=>r.map_err(|e|e.to_string())?,Err(_)=>return Err("Przekroczono czas oczekiwania.".into())};let Some(chunk)=chunk else{break};
- received+=chunk.len() as u64;if received>LIMIT{return Err("Przekroczono limit.".into())}file.write_all(&chunk).await.map_err(|e|e.to_string())?;hash.update(&chunk);let _=app.emit("download-progress",Progress{received,total});}
+ let mut retries=0;
+ loop {
+  if state.cancel.load(Ordering::SeqCst){return Err("Anulowano.".into())}
+  let chunk=match tokio::time::timeout(Duration::from_secs(20),response.chunk()).await {
+   Ok(Ok(chunk))=>chunk,
+   _=>{
+    if retries>=2 || received==0 || etag.is_none(){return Err("Połączenie przerwane. Pobierz paczkę ponownie.".into())}
+    retries+=1;
+    let resumed=client.get(u.clone()).header(reqwest::header::RANGE,format!("bytes={received}-"))
+      .header(reqwest::header::IF_RANGE,etag.as_ref().unwrap()).send().await.map_err(|e|e.to_string())?;
+    let range=resumed.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v|v.to_str().ok()).unwrap_or("");
+    let expected_prefix=format!("bytes {received}-");
+    let same_etag=resumed.headers().get(reqwest::header::ETAG).and_then(|v|v.to_str().ok())==etag.as_deref();
+    if resumed.status()!=reqwest::StatusCode::PARTIAL_CONTENT || !range.starts_with(&expected_prefix) || !same_etag {
+     return Err("Serwer nie pozwala bezpiecznie wznowić pobierania.".into())
+    }
+    response=resumed;continue
+   }
+  };
+  let Some(chunk)=chunk else{break};
+  received+=chunk.len() as u64;if received>LIMIT || total.is_some_and(|n|received>n){return Err("Przekroczono limit.".into())}
+  file.write_all(&chunk).await.map_err(|e|e.to_string())?;hash.update(&chunk);let _=app.emit("download-progress",Progress{received,total});
+ }
  if state.cancel.load(Ordering::SeqCst){return Err("Anulowano.".into())}
  if total.is_some_and(|n|n!=received)||(expected>0&&expected!=received){return Err("Niezgodny rozmiar.".into())}
  file.sync_all().await.map_err(|e|e.to_string())?;drop(file);tokio::fs::rename(&temp,&final_path).await.map_err(|e|e.to_string())?;
  let digest=format!("{:x}",hash.finalize());let meta=serde_json::json!({"url":url,"sha256":digest});let sidecar=dir.join(format!("{id}.json"));if let Err(e)=tokio::fs::write(&sidecar,serde_json::to_vec(&meta).map_err(|e|e.to_string())?).await{let _=tokio::fs::remove_file(&final_path).await;let _=tokio::fs::remove_file(&sidecar).await;return Err(e.to_string())}Ok(format!("Zapisano: {} | SHA-256: {}",final_path.display(),digest))
  }.await;if outcome.is_err(){let _=tokio::fs::remove_file(&temp).await;}outcome
 }
+
