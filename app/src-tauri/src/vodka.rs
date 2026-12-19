@@ -105,3 +105,45 @@ pub async fn detect_vodka() -> Result<Vec<String>, String> {
   Ok(found.into_iter().collect())
  }).await.map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub fn launch_vodka(path:String)->Result<(),String>{
+ let layout=resolve(Path::new(&path))?;
+ ensure_game_stopped()?;
+ #[cfg(windows)] {
+  let root=PathBuf::from(layout.root);
+  std::process::Command::new(root.join("vodka.exe")).current_dir(&root).spawn().map_err(|e|e.to_string())?;
+  Ok(())
+ }
+ #[cfg(not(windows))] {let _=layout;Err("VODKA można uruchomić w Windows.".into())}
+}
+
+#[derive(Serialize)]
+pub struct DiskUsage {name:String,bytes:u64,complete:bool}
+fn measure(dir:&Path,depth:u8,count:&mut usize)->(u64,bool){
+ if depth>16 || *count>=100000{return (0,false)}
+ if !plain_dir(dir){return (0,!dir.exists())}
+ let Ok(entries)=fs::read_dir(dir) else{return (0,false)};
+ let mut bytes=0u64;let mut complete=true;
+ for entry in entries{
+  *count+=1;if *count>=100000{return (bytes,false)}
+  let Ok(entry)=entry else{complete=false;continue};let path=entry.path();
+  if plain_dir(&path){let (size,ok)=measure(&path,depth+1,count);bytes=bytes.saturating_add(size);complete &= ok;}
+  else if plain_file(&path){match fs::metadata(path){Ok(m)=>bytes=bytes.saturating_add(m.len()),Err(_)=>complete=false}}
+  else{complete=false;}
+ }
+ (bytes,complete)
+}
+#[tauri::command]
+pub async fn disk_usage(app:tauri::AppHandle,path:String)->Result<Vec<DiskUsage>,String>{
+ use tauri::Manager;
+ let layout=resolve(Path::new(&path))?;
+ let local=app.path().app_local_data_dir().map_err(|e|e.to_string())?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let root=PathBuf::from(layout.root);
+  let mut out=Vec::new();
+  for (name,dir) in [("Mody",root.join("mods")),("Wtyczki",root.join("plugins")),("Skrypty",root.join("scripts")),("Kopie zapasowe",local.join("backups")),("Pobrane paczki",local.join("downloads")),("Pliki robocze",local.join("staging"))]{
+   let (bytes,complete)=measure(&dir,0,&mut 0);out.push(DiskUsage{name:name.into(),bytes,complete});
+  }Ok(out)
+ }).await.map_err(|e|e.to_string())?
+}
