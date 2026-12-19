@@ -21,7 +21,7 @@ pub async fn stage_zip(app:tauri::AppHandle,name:String)->Result<StageResult,Str
  let base=app.path().app_local_data_dir().map_err(|e|e.to_string())?;
  tauri::async_runtime::spawn_blocking(move||extract(base,id)).await.map_err(|e|e.to_string())?
 }
-#[derive(serde::Serialize)] pub struct StageResult { id:String, files:Vec<String> }
+#[derive(serde::Serialize)] pub struct StageResult { pub id:String, pub files:Vec<String> }
 pub(crate) fn extract(base:PathBuf,id:uuid::Uuid)->Result<StageResult,String>{
  let input=base.join("downloads").join(format!("{id}.download"));if !fs::symlink_metadata(&input).map_err(|e|e.to_string())?.file_type().is_file(){return Err("Nieprawidłowy plik".into())}
  if !plain(&input)||!plain(&base.join("downloads")){return Err("Niebezpieczna ścieżka pobrania".into())}let mut file=fs::File::open(&input).map_err(|e|e.to_string())?;let meta=base.join("downloads").join(format!("{id}.json"));if meta.exists(){if !plain(&meta)||fs::metadata(&meta).map_err(|e|e.to_string())?.len()>16384{return Err("Nieprawidłowe metadane".into())}let v:serde_json::Value=serde_json::from_slice(&fs::read(&meta).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;let expected=v.get("sha256").and_then(|v|v.as_str()).ok_or("Brak sumy kontrolnej")?;let mut h=Sha256::new();let mut buf=[0u8;65536];let mut total=0u64;loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break}total+=n as u64;if total>2*1024*1024*1024{return Err("Limit archiwum".into())}h.update(&buf[..n]);}if format!("{:x}",h.finalize())!=expected{return Err("Archiwum zmienione od pobrania".into())}use std::io::Seek;file.rewind().map_err(|e|e.to_string())?;}let mut zip=zip::ZipArchive::new(file).map_err(|e|format!("Obsługiwane są tylko ZIP: {e}"))?;

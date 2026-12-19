@@ -1,5 +1,5 @@
 // Local archives are staged before the standard install preview. Never run their contents.
-use std::{fs,io::Write,path::{Path,PathBuf}};
+use std::{fs,path::{Path,PathBuf}};
 #[cfg(windows)] use std::io::Read;
 use tauri::Manager;
 

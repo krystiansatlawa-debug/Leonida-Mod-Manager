@@ -126,7 +126,7 @@ pub async fn rebuild_copy(app:tauri::AppHandle,exe:String,archive:String,index:u
   let out=downloads.join(format!("Leonida-{}.rpf",uuid::Uuid::new_v4()));
   let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&out).map_err(|e|e.to_string())?;
   let result=(||->Result<(),String>{
-   vicerpf_core::write::rebuild(&game,&a,&changes,&mut f).map_err(|e|format!("Nie można przebudować RPF: {e}"))?;
+   vicerpf_core::write::rebuild(&game,&a,changes,&mut f).map_err(|e|format!("Nie można przebudować RPF: {e}"))?;
    f.sync_all().map_err(|e|e.to_string())?;drop(f);
    let check=Archive::open(&game,&out).map_err(|e|e.to_string())?;
    let found=check.entries.iter().find(|e|e.name==entry.name&&e.ty==entry.ty).ok_or("Brak zmienionego wpisu w kopii.")?;

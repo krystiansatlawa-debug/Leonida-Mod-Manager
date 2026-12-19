@@ -1,5 +1,5 @@
 // Explicit, copy-only migration between user-selected corresponding folders.
-use std::{fs,io::{Read,Write},path::{Path,PathBuf}};
+use std::{fs,io::Read,path::{Path,PathBuf}};
 use sha2::{Sha256,Digest};
 use serde::Serialize;
 
