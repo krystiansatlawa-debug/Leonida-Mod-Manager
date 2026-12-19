@@ -69,3 +69,39 @@ pub fn ensure_game_stopped()->Result<(),String>{
   if String::from_utf8_lossy(&output.stdout).to_ascii_lowercase().contains("\"vodka.exe\""){return Err("Zamknij grę uruchomioną w VODKA przed zmianą plików modów.".into())}
  }Ok(())
 }
+
+#[tauri::command]
+pub async fn detect_vodka() -> Result<Vec<String>, String> {
+ tauri::async_runtime::spawn_blocking(|| {
+  let mut candidates = Vec::<PathBuf>::new();
+  for key in ["VODKA_HOME", "VODKA_PATH", "LARP_MODS_DIR"] {
+   if let Some(value) = std::env::var_os(key) {
+    let path = PathBuf::from(value);
+    candidates.push(path.clone());
+    if key == "LARP_MODS_DIR" { if let Some(parent) = path.parent() { candidates.push(parent.to_path_buf()); } }
+   }
+  }
+  #[cfg(windows)]
+  {
+   for key in ["LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "USERPROFILE"] {
+    if let Some(value) = std::env::var_os(key) {
+     let base = PathBuf::from(value);
+     for name in ["VODKA", "Vodka", "Programs/VODKA", "Desktop/VODKA", "Downloads/VODKA", "Games/VODKA"] {
+      candidates.push(base.join(name));
+     }
+    }
+   }
+   for drive in b'C'..=b'Z' {
+    let base = PathBuf::from(format!("{}:\\", drive as char));
+    for name in ["VODKA", "Games/VODKA", "Gry/VODKA", "GTA VI/VODKA"] {
+     candidates.push(base.join(name));
+    }
+   }
+  }
+  let mut found = std::collections::BTreeSet::new();
+  for candidate in candidates {
+   if let Ok(layout) = resolve(&candidate) { found.insert(layout.root); }
+  }
+  Ok(found.into_iter().collect())
+ }).await.map_err(|e| e.to_string())?
+}

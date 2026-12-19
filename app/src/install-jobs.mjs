@@ -1,6 +1,6 @@
 // A single queue runs dependencies before the mod. Existing backend operations
 // provide the file registry, backups and conflict checks.
-export async function runInstallPlan(plan,{invoke,onProgress=()=>{},records=[],updateId=null}){
+export async function runInstallPlan(plan,{invoke,onProgress=()=>{},records=[],updateId=null,onPreview=async()=>true}){
  const completed=[];
  for(const step of plan){
   onProgress('Pobieranie: '+step.name);
@@ -21,6 +21,7 @@ export async function runInstallPlan(plan,{invoke,onProgress=()=>{},records=[],u
   }else{
    const check=await invoke('preview_install',{stageId:prepared.id,gamePath:step.root});
    const conflicts=check.filter(x=>x.status!=='new_file');
+   if(!await onPreview(step.name,check))throw Error('Anulowano instalację. Pobrana paczka została zachowana.');
    if(conflicts.length)throw Error('Konflikt plików: '+conflicts.slice(0,5).map(x=>x.path+' ('+x.status+')').join(', ')+'. Zachowano pobraną paczkę.');
    onProgress('Instalowanie: '+step.name);
    await invoke('install_new_files',{stageId:prepared.id,gamePath:step.root});

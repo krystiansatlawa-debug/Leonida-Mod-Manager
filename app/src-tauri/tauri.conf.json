@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com https://git.gtahub.st https://api.mymemory.translated.net"
+      "csp": "default-src 'self'; img-src 'self' https://raw.githubusercontent.com https://github.com https://user-images.githubusercontent.com https://private-user-images.githubusercontent.com; connect-src ipc: http://ipc.localhost https://api.github.com https://gitlab.com https://git.gtahub.st https://api.mymemory.translated.net"
     }
   },
   "bundle": {
