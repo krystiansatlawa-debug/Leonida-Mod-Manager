@@ -1,6 +1,6 @@
 [package]
 name = "leonida-mod-manager"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -22,5 +22,5 @@ scraper = "0.22"
 
 tauri-plugin-updater = "2"
 
-# Read-only RPF9 support, MIT licensed.
+# RPF9 browsing and rebuilding, MIT licensed.
 vicerpf-core = "=0.6.0"

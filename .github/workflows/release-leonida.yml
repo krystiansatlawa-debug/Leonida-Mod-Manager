@@ -50,7 +50,7 @@ jobs:
           tagName: launcher-v__VERSION__
           releaseCommitish: ${{ github.sha }}
           releaseName: Leonida Mod Manager v__VERSION__
-          releaseBody: 'Wykrywanie zależności VISE, ScriptHook VI i ViceHook, lokalizacje zapisów gry i modów, kontrola folderów instalacji oraz obsługa linków GTA6 Mods. Instalator Windows.'
+          releaseBody: 'Nowości: podgląd 3D i audio, scalanie JSON, kolejność wtyczek VISE, kopie zapisów profili, import ZIP/7z/RAR, przebudowa kopii RPF oraz obsługa VODKA i LARP. Dla 7z i RAR wymagany jest 7-Zip. Edycja RPF tworzy osobną kopię. Instalator Windows x64.'
           releaseDraft: false
           prerelease: false
           args: --config src-tauri/tauri.release.json
