@@ -15,6 +15,7 @@ import {choiceRecipe,readRecipe,recipe,installPlan,playerAssets,frameworks} from
 import {runInstallPlan} from './install-jobs.mjs';
 import {summary,polishDescription} from './descriptions.mjs';
 import {DependencyMap,ReleaseComparison} from './LibraryInsights.jsx';
+import {buildConflictReport} from './conflict-report.mjs';
 import {Dashboard,TestMods,themes} from './WorkspaceTools.jsx';
 import {summarizeLogs} from './diagnostic-summary.mjs';
 import {checkRequirements} from './compatibility.mjs';
@@ -45,6 +46,7 @@ function App(){
  const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[progress,setProgress]=useState(null),[jobs,setJobs]=useState([]),[notifications,setNotifications]=useState([]),[diagnosis,setDiagnosis]=useState(null),[backups,setBackups]=useState([]);
  const [preview,setPreview]=useState(null),[disk,setDisk]=useState(null),[compat,setCompat]=useState(null);
  const [profileData,setProfileData]=useState(()=>root?readProfiles(root):{profiles:[],backups:{}}),[profileName,setProfileName]=useState(''),[detected,setDetected]=useState([]);
+ const [conflictReport,setConflictReport]=useState(null);
  const [duplicates,setDuplicates]=useState(null),[mapOpen,setMapOpen]=useState(false),[comparison,setComparison]=useState(null),[pasteLink,setPasteLink]=useState('');
  const [noticeHistory,setNoticeHistory]=useState(()=>load('leonida.noticeHistory',[]));
  const [theme,setTheme]=useState(localStorage.getItem('leonida.theme')||'leonida');
@@ -151,6 +153,18 @@ function App(){
   await executeInstall(mod,release,config,asset,record.id);
  }
  async function updateAll(){await perform(async()=>{let done=0;const failures=[];for(const update of activeUpdates){try{await updateOne(update);done++;}catch(e){failures.push((update.repository||update.id)+': '+friendly(e));}}setStatus('Zaktualizowano '+done+' z '+activeUpdates.length+' modów.');if(failures.length)notify('error','Część aktualizacji wymaga uwagi.',failures.join('\n'),'diagnose');});}
+ async function testConflicts(){await perform(async()=>{
+  setStatus('Sprawdzanie konfliktów…');
+  const current=await refreshRecords();
+  const checks=await Promise.allSettled([
+   invoke('existing_frameworks',{path:root}),invoke('scan_runtime_conflicts',{gamePath:root}),
+   invoke('scan_ownership_conflicts',{gamePath:root}),invoke('verify_installations',{gamePath:root}),
+   invoke('analyze_logs',{gamePath:root})
+  ]);
+  const keys=['external','runtime','ownership','integrity','logs'],data={},errors=[];
+  checks.forEach((c,i)=>{if(c.status==='fulfilled')data[keys[i]]=c.value;else errors.push(keys[i]+': '+friendly(c.reason));});
+  setConflictReport({...buildConflictReport(current,recipes,data),errors});
+ });}
  async function findDuplicates(){await perform(async()=>{setStatus('Porównywanie plików…');setDuplicates(await invoke('scan_duplicates',{path:root}));});}
  async function compareRelease(record,update){await perform(async()=>{
   const repo=record.source?.repository;if(!repo)throw Error('Brak źródła moda.');
@@ -206,6 +220,7 @@ function App(){
   <LauncherUpdater idle={!busy&&!checking} visible={page==='Ustawienia'}/>
   {busy&&<section className="operation" role="status"><span className="spinner"/><div><strong>{status||'Przygotowywanie…'}</strong>{progress&&<progress max={progress.total||undefined} value={progress.total?progress.received:undefined}/>}</div></section>}
   {page==='Pulpit'&&<Dashboard records={records} updates={updates} root={root} go={change} launch={launch} busy={busy} noticeCount={notifications.length+(alerts.updates?activeUpdates.length:0)}/>}
+  {page==='Test modów'&&<div className="actions"><button disabled={busy||!layout} onClick={testConflicts}>Skanuj konflikty</button></div>}
   {page==='Test modów'&&<TestMods records={records} session={testSession} selected={testSelected} setSelected={setTestSelected} busy={busy||!layout} start={startTest} restore={restoreTest} launch={launch}/>}
   {page==='Powiadomienia'&&<><div className="page-heading"><div><span className="eyebrow">CENTRUM ZDARZEŃ</span><h1>Powiadomienia</h1><p>Aktualizacje i komunikaty wymagające uwagi.</p></div></div>
    {activeUpdates.length>0&&<section className="panel settings-panel"><h2>Dostępne aktualizacje · {activeUpdates.length}</h2><button className="primary" disabled={busy} onClick={updateAll}>Aktualizuj wszystkie</button></section>}
@@ -223,7 +238,7 @@ function App(){
    {!loading&&!visibleItems.length&&<div className="empty"><Icon name="compass"/><h2>Poszukajmy czegoś innego.</h2><p>Spróbuj innej nazwy albo wklej link do projektu.</p></div>}
    <div className="pagination"><button disabled={number===1||loading} onClick={()=>setNumber(x=>x-1)}>← Poprzednia</button><small>Strona {number}</small><button disabled={!more||loading} onClick={()=>setNumber(x=>x+1)}>Następna →</button></div>
   </>}
-  {page==='Zainstalowane'&&<><div className="page-heading"><div><span className="eyebrow">TWOJA BIBLIOTEKA</span><h1>Moje mody</h1><p>Wszystko, co dodaje coś do Twojej gry.</p></div><div className="actions"><button disabled={busy||!layout} onClick={checkCompatibility}>Sprawdź zgodność</button><button disabled={busy||!layout} onClick={findDuplicates}>Wykryj duplikaty</button><button disabled={!records.length} onClick={()=>setMapOpen(true)}>Mapa zależności</button><button disabled={busy||checking||!records.length} onClick={()=>checkInstalled()}>{checking?'Sprawdzanie…':'Sprawdź aktualizacje'}</button><button disabled={busy||!layout||scanning} onClick={scanExisting}>Wyszukaj zainstalowane mody</button></div></div>
+  {page==='Zainstalowane'&&<><div className="page-heading"><div><span className="eyebrow">TWOJA BIBLIOTEKA</span><h1>Moje mody</h1><p>Wszystko, co dodaje coś do Twojej gry.</p></div><div className="actions"><button disabled={busy||!layout} onClick={checkCompatibility}>Sprawdź zgodność</button><button disabled={busy||!layout} onClick={testConflicts}>Test konfliktów</button><button disabled={busy||!layout} onClick={findDuplicates}>Wykryj duplikaty</button><button disabled={!records.length} onClick={()=>setMapOpen(true)}>Mapa zależności</button><button disabled={busy||checking||!records.length} onClick={()=>checkInstalled()}>{checking?'Sprawdzanie…':'Sprawdź aktualizacje'}</button><button disabled={busy||!layout||scanning} onClick={scanExisting}>Wyszukaj zainstalowane mody</button></div></div>
    {!records.length&&!external.length&&<div className="empty"><Icon name="library"/><h2>Twoja kolekcja zaczyna się tutaj.</h2><p>Zainstaluj pierwszy mod lub przeskanuj folder VODKA.</p><button className="primary" onClick={()=>change('Odkrywaj')}>Odkrywaj mody</button></div>}
    <div className="installed-list">{records.map(r=>{const update=updates.find(x=>x.id===r.id);return <article className="installed-row" key={r.id}><div className="mod-icon"><Icon name="library"/></div><div className="installed-info"><h3>{r.source?.repository.split('/')[1]||'Mod bez nazwy'}</h3><small>{r.source?.tag||'Wersja nieznana'} · {r.files.length} plików</small>{update?.status==='available'&&<p className="update-label">Nowa wersja: {update.latest}</p>}{update&&['error','unknown','review'].includes(update.status)&&<p className="muted">{update.message||'Nie można ustalić wersji.'}</p>}</div>{update?.status==='available'&&<button className="primary" disabled={busy} onClick={()=>perform(()=>updateOne(update))}>Aktualizuj</button>}<details className="row-details"><summary>Więcej</summary><div><button disabled={busy||!r.source} onClick={()=>compareRelease(r,update)}>Porównaj wydania</button><button disabled={busy} onClick={()=>perform(async()=>{const text=await invoke('backup_mod',{installId:r.id});notify('success','Utworzono kopię zapasową.',text);})}>Utwórz kopię</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await refreshRecords();notify('success','Mod wyłączony. Kopię zapasową zachowano.');})}>Wyłącz mod</button><button disabled={busy} onClick={()=>perform(async()=>{await invoke('disable_mod',{installId:r.id});await invoke('uninstall_disabled',{installId:r.id});await refreshRecords();notify('success','Mod odinstalowany. Kopię zapasową zachowano.');})}>Odinstaluj</button><button disabled={busy||!r.source} onClick={()=>inspectMod({name:r.source.repository.split('/')[1],fullName:r.source.repository,url:'https://github.com/'+r.source.repository,source:'GitHub',installId:r.id})}>Ustawienia instalacji</button><details><summary>Pliki</summary>{r.files.map(f=><div key={f.path}>{f.path}</div>)}</details></div></details></article>})}
    {external.map(r=><article className="installed-row" key={r.path}><div className="mod-icon external"><Icon name="library"/></div><div className="installed-info"><h3>{r.name}</h3><small>{r.kind} · Dodany ręcznie · Wersja nieznana</small></div><details className="row-details"><summary>Pliki</summary><div>{r.files.map(f=><div key={f}>{f}</div>)}<p>Do sprawdzania aktualizacji potrzebne są źródło i wersja tego moda. Pliki nie zostały zmienione.</p></div></details></article>)}</div>
@@ -242,6 +257,17 @@ function App(){
   </>}
   <footer className="app-footer"><span>Leonida Mod Manager</span><small>GTA VI · Mody w jednym miejscu</small></footer>
  </main>
+ {conflictReport&&<Dialog title="Wynik testu konfliktów" close={()=>setConflictReport(null)}>
+  <p>Sprawdzono pliki, loadery, wymagania i logi. Podejrzenia wymagają sprawdzenia w grze.</p>
+  {conflictReport.findings.map((f,i)=><div className="diagnostic-finding" key={i}><strong>{f.kind==='conflict'?'Konflikt plików':f.kind==='warning'?'Ostrzeżenie':'Do sprawdzenia'}</strong><p>{f.message}</p>
+   {f.ids.map(id=><small key={id}>{records.find(r=>r.id===id)?.source?.repository||id} · </small>)}
+   {f.paths.length>0&&<details><summary>Ścieżki</summary>{f.paths.map(p=><p key={p}>{p}</p>)}</details>}
+  </div>)}
+  {!conflictReport.findings.length&&!conflictReport.errors.length&&<p>Nie wykryto rozpoznanych konfliktów.</p>}
+  {conflictReport.unknownRequirements>0&&<p>Brak pełnych danych o wymaganiach: {conflictReport.unknownRequirements}.</p>}
+  {conflictReport.errors.length>0&&<details><summary>Niepełny skan</summary>{conflictReport.errors.map(e=><p key={e}>{e}</p>)}</details>}
+  {conflictReport.candidates.length>0&&<button className="primary full" onClick={()=>{setTestSelected(conflictReport.candidates);setConflictReport(null);setPage('Test modów');}}>Przejdź do testu podejrzanych modów</button>}
+ </Dialog>}
  {duplicates&&<Dialog title="Duplikaty plików" close={()=>setDuplicates(null)}><p>Identyczna zawartość SHA-256 w folderach mods, plugins i scripts. Pliki nie są usuwane automatycznie.</p>{duplicates.length?duplicates.map(g=><div className="diagnostic-finding" key={g.hash}><strong>{formatBytes(g.bytes)} · {g.paths.length} kopie</strong>{g.paths.map(p=><p key={p}>{p}</p>)}</div>):<p>Nie znaleziono identycznych plików w sprawdzonym zakresie.</p>}</Dialog>}
  {mapOpen&&<Dialog title="Zależności modów" close={()=>setMapOpen(false)}><DependencyMap records={records} recipes={recipes}/></Dialog>}
  {comparison&&<Dialog title="Porównanie wydań" close={()=>setComparison(null)}><ReleaseComparison comparison={comparison}/></Dialog>}
