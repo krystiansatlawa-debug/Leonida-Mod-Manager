@@ -10,7 +10,7 @@ export async function runInstallPlan(plan,{invoke,onProgress=()=>{},records=[],u
   const match=String(result).match(/([0-9a-f]{8}-[0-9a-f-]{27,})\.download/i);
   if(!match)throw Error('Nie można rozpoznać pobranej paczki.');
   const staged=await invoke('stage_zip',{name:match[1]+'.download'});
-  const prepared=await invoke('prepare_package',{stageId:staged.id,layout:step.layout});
+  const prepared=await invoke('prepare_package',{stageId:staged.id,layout:step.layout,gamePath:step.root});
   onProgress('Sprawdzanie plików: '+step.name);
   if(step.repairId){
    await invoke('repair_install',{installId:step.repairId,stageId:prepared.id});

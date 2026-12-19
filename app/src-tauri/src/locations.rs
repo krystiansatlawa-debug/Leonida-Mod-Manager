@@ -64,9 +64,10 @@ fn scan(dir:&Path,kind:&str,depth:u8,budget:&mut usize,out:&mut BTreeMap<String,
 }
 fn inspect(path:&str)->Result<Locations,String>{
  let root=crate::vodka::resolved_root(path)?;
+ let runtime=if crate::vodka::larp_runtime(path){root.join("bin")}else{root.clone()};
  let frameworks=vec![
-  framework(&root,"VISE",&["vise_core.dll","xinput1_4.dll"]),
-  framework(&root,"VISE Luau",&["plugins/vise-luau.asi"]),
+  framework(&runtime,"VISE",&["vise_core.dll","xinput1_4.dll"]),
+  framework(&runtime,"VISE Luau",&["plugins/vise-luau.asi"]),
   framework(&root,"ScriptHook VI",&["mods/ScriptHookVI.dll"]),
   framework(&root,"ViceHook",&["mods/ViceHook.dll"]),
  ];

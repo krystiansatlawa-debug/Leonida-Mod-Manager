@@ -17,6 +17,9 @@ pub async fn pick_file(kind:String)->Result<Option<String>,String>{
   let filter=match kind.as_str(){
    "exe"=>"Game executable|game_scarlett_master.exe",
    "rpf"=>"RPF archives|*.rpf",
+   "mod"=>"Archiwa modów|*.zip;*.7z;*.rar",
+   "replacement"=>"Pliki|*.*",
+   "media"=>"Modele i dźwięki|*.glb;*.wav;*.ogg;*.mp3;*.flac",
    _=>return Err("Nieznany typ pliku.".into()),
   };
   tauri::async_runtime::spawn_blocking(move||{
@@ -105,5 +108,42 @@ pub async fn export_entry(app:tauri::AppHandle,exe:String,archive:String,nested:
   let mut f=fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e|e.to_string())?;
   f.write_all(&bytes).map_err(|e|e.to_string())?;f.sync_all().map_err(|e|e.to_string())?;
   Ok(path.display().to_string())
+ }).await.map_err(|e|e.to_string())?
+}
+
+// Rebuild a separate top-level archive. Game files are never overwritten.
+#[tauri::command]
+pub async fn rebuild_copy(app:tauri::AppHandle,exe:String,archive:String,index:usize,replacement:String)->Result<String,String>{
+ use tauri::Manager;
+ let downloads=app.path().download_dir().map_err(|e|e.to_string())?;
+ tauri::async_runtime::spawn_blocking(move||{
+  let src=PathBuf::from(replacement);
+  if !src.is_absolute()||!regular(&src)||fs::metadata(&src).map_err(|e|e.to_string())?.len()>64*1024*1024{return Err("Wybierz zwykły plik do 64 MiB.".into())}
+  let (game,a)=open(&exe,&archive,&[])?;
+  let entry=a.entries.get(index).ok_or("Brak wpisu.")?;
+  let bytes=fs::read(src).map_err(|e|e.to_string())?;
+  let changes=vec![vicerpf_core::write::Change{name:entry.name,hash32:None,ty:entry.ty,bytes:bytes.clone(),raw:false,virt:None}];
+  let out=downloads.join(format!("Leonida-{}.rpf",uuid::Uuid::new_v4()));
+  let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&out).map_err(|e|e.to_string())?;
+  let result=(||->Result<(),String>{
+   vicerpf_core::write::rebuild(&game,&a,&changes,&mut f).map_err(|e|format!("Nie można przebudować RPF: {e}"))?;
+   f.sync_all().map_err(|e|e.to_string())?;drop(f);
+   let check=Archive::open(&game,&out).map_err(|e|e.to_string())?;
+   let found=check.entries.iter().find(|e|e.name==entry.name&&e.ty==entry.ty).ok_or("Brak zmienionego wpisu w kopii.")?;
+   if check.read(&game,found).map_err(|e|e.to_string())?!=bytes{return Err("Weryfikacja kopii nie powiodła się.".into())}Ok(())
+  })();
+  if result.is_err(){let _=fs::remove_file(&out);}result?;Ok(out.display().to_string())
+ }).await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
+pub async fn read_media_file(path:String)->Result<tauri::ipc::Response,String>{
+ tauri::async_runtime::spawn_blocking(move||{
+  let p=PathBuf::from(path);
+  let ext=p.extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
+  if !p.is_absolute()||!regular(&p)||!matches!(ext.as_str(),"glb"|"wav"|"ogg"|"mp3"|"flac"){return Err("Nieobsługiwany plik podglądu.".into())}
+  if fs::metadata(&p).map_err(|e|e.to_string())?.len()>32*1024*1024{return Err("Limit podglądu wynosi 32 MiB.".into())}
+  let bytes=fs::read(p).map_err(|e|e.to_string())?;
+  Ok(tauri::ipc::Response::new(bytes))
  }).await.map_err(|e|e.to_string())?
 }

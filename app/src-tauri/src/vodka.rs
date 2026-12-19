@@ -2,16 +2,29 @@ use std::{fs,path::{Path,PathBuf}};
 use serde::Serialize;
 fn plain_dir(p:&Path)->bool{fs::symlink_metadata(p).map(|m|{let ok=m.is_dir()&&!m.file_type().is_symlink();#[cfg(windows)]{use std::os::windows::fs::MetadataExt;return ok&&m.file_attributes()&0x400==0;}#[cfg(not(windows))]{ok}}).unwrap_or(false)}
 fn plain_file(p:&Path)->bool{fs::symlink_metadata(p).map(|m|{let ok=m.is_file()&&!m.file_type().is_symlink();#[cfg(windows)]{use std::os::windows::fs::MetadataExt;return ok&&m.file_attributes()&0x400==0;}#[cfg(not(windows))]{ok}}).unwrap_or(false)}
-#[derive(Serialize)]pub struct Layout{root:String,mods:String,plugins:String,scripts:String,warning:Option<String>}
+#[derive(Serialize)]pub struct Layout{root:String,mods:String,plugins:String,scripts:String,warning:Option<String>,launcher:String}
 fn resolve(path:&Path)->Result<Layout,String>{
  if !path.is_absolute()||!plain_dir(path){return Err("Wybierz istniejący folder VODKA.".into())}
  let candidates=[path.to_path_buf(),path.join("bin")];
- let root=candidates.into_iter().find(|p|plain_dir(p)&&plain_file(&p.join("vodka.exe"))).ok_or("Nie znaleziono vodka.exe w tym folderze ani w bin. Wybierz folder programu VODKA, nie folder plików gry.")?.canonicalize().map_err(|e|e.to_string())?;
+ let vodka=candidates.iter().find(|p|plain_dir(p)&&plain_file(&p.join("vodka.exe"))).cloned();
+ let larp=||->Option<PathBuf>{
+  if plain_dir(&path.join("bin"))&&plain_file(&path.join("bin/larp.exe")){return Some(path.to_path_buf())}
+  if path.file_name().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("bin"))&&plain_file(&path.join("larp.exe")){return path.parent().map(Path::to_path_buf)}
+  if plain_file(&path.join("larp.exe")){return Some(path.to_path_buf())}
+  None
+ };
+ let (root,launcher)=if let Some(p)=vodka{(p,"VODKA")}else if let Some(p)=larp(){(p,"LARP")}else{return Err("Nie znaleziono vodka.exe ani larp.exe w folderze programu lub bin.".into())};
+ let root=root.canonicalize().map_err(|e|e.to_string())?;
  for sub in ["mods","plugins","scripts"]{let p=root.join(sub);if p.exists()&&!plain_dir(&p){return Err(format!("Niebezpieczna lub nieprawidłowa ścieżka {sub}"))}}
- let warning=std::env::var("LARP_MODS_DIR").ok().filter(|v|!v.is_empty()).map(|_|"Ustawiono dodatkowy LARP_MODS_DIR. Instalacja używa folderu mods obok vodka.exe; sprawdź, czy dodatkowy folder nie zawiera drugiej kopii moda.".into());
- Ok(Layout{mods:root.join("mods").display().to_string(),plugins:root.join("plugins").display().to_string(),scripts:root.join("scripts").display().to_string(),root:root.display().to_string(),warning})
+ let warning=std::env::var("LARP_MODS_DIR").ok().filter(|v|!v.is_empty()).map(|_|"Ustawiono dodatkowy LARP_MODS_DIR. Instalacja używa folderu mods wybranego launchera; sprawdź, czy dodatkowy folder nie zawiera drugiej kopii moda.".into());
+ Ok(Layout{launcher:launcher.into(),mods:root.join("mods").display().to_string(),plugins:root.join("plugins").display().to_string(),scripts:root.join("scripts").display().to_string(),root:root.display().to_string(),warning})
 }
 pub(crate) fn resolved_root(path:&str)->Result<PathBuf,String>{Ok(PathBuf::from(resolve(Path::new(path))?.root))}
+pub(crate) fn larp_runtime(path:&str)->bool{
+ let p=Path::new(path);
+ resolve(p).map(|l|l.launcher=="LARP"&&plain_dir(&PathBuf::from(&l.root).join("bin"))&&plain_file(&PathBuf::from(&l.root).join("bin/larp.exe"))).unwrap_or(false)
+}
+
 #[tauri::command]pub fn vodka_layout(path:String)->Result<Layout,String>{resolve(&PathBuf::from(path))}
 #[cfg(test)]mod tests{use super::*;#[test]fn detects_bin(){let root=std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());fs::create_dir_all(root.join("bin")).unwrap();fs::write(root.join("bin/vodka.exe"),b"test").unwrap();assert_eq!(PathBuf::from(resolve(&root).unwrap().root),root.join("bin").canonicalize().unwrap());fs::remove_dir_all(root).unwrap();}}
 #[derive(Serialize)]pub struct ExternalMod{name:String,path:String,files:Vec<String>,kind:String}
@@ -31,6 +44,9 @@ fn scan_files(root:&Path,dir:&Path,depth:u8,out:&mut Vec<String>)->Result<(),Str
  tauri::async_runtime::spawn_blocking(move||{
   let root=PathBuf::from(layout.root);let mut files=vec![];
   for folder in ["mods","plugins","scripts"]{scan_files(&root,&root.join(folder),0,&mut files)?}
+  if plain_dir(&root.join("bin"))&&plain_file(&root.join("bin/larp.exe")){
+   for folder in ["mods","plugins","scripts"]{scan_files(&root,&root.join("bin").join(folder),0,&mut files)?}
+  }
   let mut groups=std::collections::BTreeMap::<String,ExternalMod>::new();
   for file in files{
    if owned.contains(&file.to_ascii_lowercase()){continue}
@@ -40,7 +56,8 @@ fn scan_files(root:&Path,dir:&Path,depth:u8,out:&mut Vec<String>)->Result<(),Str
    if p.len()==2&&!binary.ends_with(".dll")&&!binary.ends_with(".asi")&&!binary.ends_with(".luau")&&!binary.ends_with(".lua"){continue}
    let key=if p.len()>2{format!("{}/{}",p[0],p[1])}else{file.clone()};
    let display=if p.len()>2{p[1].to_owned()}else{name.rsplit_once('.').map(|x|x.0).unwrap_or(name).into()};
-   let kind=match p[0]{"plugins"=>"Wtyczka VISE","scripts"=>"Skrypt",_=>"Mod natywny"};
+   let section=if p[0]=="bin"&&p.len()>1{p[1]}else{p[0]};
+   let kind=match section{"plugins"=>"Wtyczka VISE","scripts"=>"Skrypt",_=>"Mod natywny"};
    groups.entry(key.clone()).or_insert_with(||ExternalMod{name:display,path:key,files:vec![],kind:kind.into()}).files.push(file);
   }Ok(groups.into_values().collect())
  }).await.map_err(|e|e.to_string())?
@@ -48,12 +65,13 @@ fn scan_files(root:&Path,dir:&Path,depth:u8,out:&mut Vec<String>)->Result<(),Str
 #[derive(Serialize)]pub struct ExternalFramework{repository:String,version:Option<String>,luau:bool}
 #[tauri::command]pub fn existing_frameworks(path:String)->Result<Vec<ExternalFramework>,String>{
  let layout=resolve(&PathBuf::from(path))?;let root=PathBuf::from(layout.root);let mut out=vec![];
- let manifest=root.join("vise-bundle.json");
- if plain_file(&root.join("vise_core.dll"))&&plain_file(&root.join("xinput1_4.dll")){
+ let manifest=if plain_dir(&root.join("bin"))&&plain_file(&root.join("bin/larp.exe")){root.join("bin/vise-bundle.json")}else{root.join("vise-bundle.json")};
+ let runtime=if plain_dir(&root.join("bin"))&&plain_file(&root.join("bin/larp.exe")){root.join("bin")}else{root.clone()};
+ if plain_file(&runtime.join("vise_core.dll"))&&plain_file(&runtime.join("xinput1_4.dll")){
   let version=if plain_file(&manifest)&&fs::metadata(&manifest).map(|m|m.len()<16384).unwrap_or(false){
    fs::read(&manifest).ok().and_then(|b|serde_json::from_slice::<serde_json::Value>(&b).ok()).filter(|v|v.get("schema").and_then(|x|x.as_str())==Some("vise.bundle_manifest.v1")).and_then(|v|v.get("version").and_then(|x|x.as_str()).map(str::to_owned))
   }else{None};
-  let luau=plain_dir(&root.join("plugins"))&&plain_file(&root.join("plugins/vise-luau.asi"));
+  let luau=plain_dir(&runtime.join("plugins"))&&plain_file(&runtime.join("plugins/vise-luau.asi"));
   out.push(ExternalFramework{repository:"letilav0/VISE".into(),version,luau});
  }
  for (repository,file) in [("modpapi/scripthook-vi","ScriptHookVI.dll"),("0x000NULL/vicehook","ViceHook.dll")]{
@@ -67,7 +85,14 @@ pub fn ensure_game_stopped()->Result<(),String>{
   use std::os::windows::process::CommandExt;
   let output=std::process::Command::new("tasklist.exe").args(["/FI","IMAGENAME eq vodka.exe","/FO","CSV","/NH"]).creation_flags(0x08000000).output().map_err(|_|"Nie można sprawdzić, czy gra jest zamknięta.")?;
   if !output.status.success(){return Err("Nie można sprawdzić uruchomionych procesów.".into())}
-  if String::from_utf8_lossy(&output.stdout).to_ascii_lowercase().contains("\"vodka.exe\""){return Err("Zamknij grę uruchomioną w VODKA przed zmianą plików modów.".into())}
+  let list=String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+  // Check all processes separately; the filtered query above only checks VODKA.
+  if list.contains("\"vodka.exe\""){return Err("Zamknij VODKA przed zmianą plików modów.".into())}
+  let all=std::process::Command::new("tasklist.exe").args(["/FO","CSV","/NH"]).creation_flags(0x08000000).output().map_err(|_|"Nie można sprawdzić procesów.")?;
+  if !all.status.success(){return Err("Nie można sprawdzić procesów.".into())}
+  let list=String::from_utf8_lossy(&all.stdout).to_ascii_lowercase();
+  if ["\"larp.exe\"","\"larp launcher.exe\"","\"game_scarlett_master.exe\""].iter().any(|s|list.contains(s)){return Err("Zamknij grę i LARP przed zmianą plików modów.".into())}
+
  }Ok(())
 }
 
@@ -113,7 +138,11 @@ pub fn launch_vodka(path:String)->Result<(),String>{
  ensure_game_stopped()?;
  #[cfg(windows)] {
   let root=PathBuf::from(layout.root);
-  std::process::Command::new(root.join("vodka.exe")).current_dir(&root).spawn().map_err(|e|e.to_string())?;
+  let exe=if layout.launcher=="LARP"{
+   [root.join("LARP Launcher.exe"),root.join("bin/larp.exe"),root.join("larp.exe")].into_iter().find(|p|plain_file(p)).ok_or("Brak launchera LARP.")?
+  }else{root.join("vodka.exe")};
+  let cwd=exe.parent().unwrap_or(&root).to_path_buf();
+  std::process::Command::new(exe).current_dir(cwd).spawn().map_err(|e|e.to_string())?;
   Ok(())
  }
  #[cfg(not(windows))] {let _=layout;Err("VODKA można uruchomić w Windows.".into())}

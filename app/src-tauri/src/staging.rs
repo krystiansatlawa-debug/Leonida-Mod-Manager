@@ -3,7 +3,7 @@ use tauri::Manager;
 use sha2::{Digest,Sha256};
 fn plain(p:&std::path::Path)->bool{fs::symlink_metadata(p).map(|m|{let ok=!m.file_type().is_symlink();#[cfg(windows)]{use std::os::windows::fs::MetadataExt;return ok&&m.file_attributes()&0x400==0;}#[cfg(not(windows))]{ok}}).unwrap_or(false)}
 const MAX:u64=4*1024*1024*1024;
-fn safe_name(s:&str)->bool{
+pub(crate) fn safe_name(s:&str)->bool{
  !s.is_empty() && s.trim_end_matches('/').split('/').all(|x|{
  let stem=x.split('.').next().unwrap_or("").to_ascii_uppercase();
  !x.is_empty()&&x!="."&&x!=".."&&!x.ends_with('.')&&!x.ends_with(' ')&&!x.chars().any(|c|c.is_control()||"\\:<>|\"?*".contains(c))&&!matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"COM1"|"COM2"|"COM3"|"COM4"|"COM5"|"COM6"|"COM7"|"COM8"|"COM9"|"LPT1"|"LPT2"|"LPT3"|"LPT4"|"LPT5"|"LPT6"|"LPT7"|"LPT8"|"LPT9")
@@ -22,7 +22,7 @@ pub async fn stage_zip(app:tauri::AppHandle,name:String)->Result<StageResult,Str
  tauri::async_runtime::spawn_blocking(move||extract(base,id)).await.map_err(|e|e.to_string())?
 }
 #[derive(serde::Serialize)] pub struct StageResult { id:String, files:Vec<String> }
-fn extract(base:PathBuf,id:uuid::Uuid)->Result<StageResult,String>{
+pub(crate) fn extract(base:PathBuf,id:uuid::Uuid)->Result<StageResult,String>{
  let input=base.join("downloads").join(format!("{id}.download"));if !fs::symlink_metadata(&input).map_err(|e|e.to_string())?.file_type().is_file(){return Err("Nieprawidłowy plik".into())}
  if !plain(&input)||!plain(&base.join("downloads")){return Err("Niebezpieczna ścieżka pobrania".into())}let mut file=fs::File::open(&input).map_err(|e|e.to_string())?;let meta=base.join("downloads").join(format!("{id}.json"));if meta.exists(){if !plain(&meta)||fs::metadata(&meta).map_err(|e|e.to_string())?.len()>16384{return Err("Nieprawidłowe metadane".into())}let v:serde_json::Value=serde_json::from_slice(&fs::read(&meta).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;let expected=v.get("sha256").and_then(|v|v.as_str()).ok_or("Brak sumy kontrolnej")?;let mut h=Sha256::new();let mut buf=[0u8;65536];let mut total=0u64;loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break}total+=n as u64;if total>2*1024*1024*1024{return Err("Limit archiwum".into())}h.update(&buf[..n]);}if format!("{:x}",h.finalize())!=expected{return Err("Archiwum zmienione od pobrania".into())}use std::io::Seek;file.rewind().map_err(|e|e.to_string())?;}let mut zip=zip::ZipArchive::new(file).map_err(|e|format!("Obsługiwane są tylko ZIP: {e}"))?;
  if zip.len()>10000{return Err("Za dużo wpisów".into())}
@@ -37,3 +37,4 @@ fn extract(base:PathBuf,id:uuid::Uuid)->Result<StageResult,String>{
  }let meta=base.join("downloads").join(format!("{id}.json"));if meta.is_file(){let data=fs::read(meta).map_err(|e|e.to_string())?;fs::write(root.join(format!("{stage_id}.json")),data).map_err(|e|e.to_string())?;}Ok(StageResult{id:stage_id,files:names})})();if result.is_err(){let _=fs::remove_dir_all(dest);}result
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn paths(){assert!(safe_name("mods/a.dll"));for x in ["../a","C:/a","/a","mods/CON.txt","mods/a:stream","mods/a.","mods//a"]{assert!(!safe_name(x),"{x}");}}}
+

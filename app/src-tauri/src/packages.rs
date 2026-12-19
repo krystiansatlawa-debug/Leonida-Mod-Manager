@@ -61,12 +61,12 @@ pub fn framework_stage(base:&Path)->bool{
  meta.get("leonida_layout").and_then(|v|v.as_str()).is_some_and(|layout|trusted(&meta,layout))
 }
 #[tauri::command]
-pub async fn prepare_package(app:tauri::AppHandle,stage_id:String,layout:String)->Result<Prepared,String>{
+pub async fn prepare_package(app:tauri::AppHandle,stage_id:String,layout:String,game_path:Option<String>)->Result<Prepared,String>{
  let id=uuid::Uuid::parse_str(&stage_id).map_err(|e|e.to_string())?;
  let stages=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("staging");
- tauri::async_runtime::spawn_blocking(move||prepare(&stages,&id.to_string(),&layout)).await.map_err(|e|e.to_string())?
+ tauri::async_runtime::spawn_blocking(move||prepare(&stages,&id.to_string(),&layout,game_path.as_deref().is_some_and(crate::vodka::larp_runtime))).await.map_err(|e|e.to_string())?
 }
-fn prepare(stages:&Path,id:&str,layout:&str)->Result<Prepared,String>{
+fn prepare(stages:&Path,id:&str,layout:&str,larp:bool)->Result<Prepared,String>{
  let base=stages.join(id);if !plain(stages)||!plain(&base){return Err("Brak paczki".into())}
  let mut meta:serde_json::Value=serde_json::from_slice(&fs::read(base.with_extension("json")).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
  if layout.starts_with("framework-")&&!trusted(&meta,layout){return Err("Niepotwierdzone źródło zależności".into())}
@@ -80,7 +80,9 @@ fn prepare(stages:&Path,id:&str,layout:&str)->Result<Prepared,String>{
    if documented(name){continue}
    if layout=="framework-vicehook"&&!matches!(name.strip_prefix("bin/").unwrap_or(name),"ViceHook.dll"|"ViceMenu.asi"|"ViceLua.asi"){continue}
    if layout=="framework-vise"&&(name.starts_with("docs/")||name.starts_with("sdk/")||name.starts_with("tools/")||name.starts_with("licenses/")||name.starts_with("scripts/examples/")||name.starts_with("plugins/.disabled/")){continue}
-   let dest=map_name(name,layout)?;
+   let mapped_name=map_name(name,layout)?;
+   // VISE is installed beside the runner executable in LARP/bin.
+   let dest=if larp&&matches!(layout,"framework-vise"|"vise-plugin"|"vise-script"){format!("bin/{mapped_name}")}else{mapped_name};
    if !seen.insert(dest.to_lowercase()){return Err("Powtórzona ścieżka docelowa".into())}
    let path=target.join(&dest);if let Some(parent)=path.parent(){fs::create_dir_all(parent).map_err(|e|e.to_string())?}
    fs::copy(base.join(&file),path).map_err(|e|e.to_string())?;mapped.push(dest);
