@@ -1,2 +1,9 @@
-# VICE Mod Manager 0.3.0
-Kod aplikacji w app/. Publiczne wyszukiwanie GitHub; wyniki nie są zweryfikowanymi modami. Instalacja jeszcze niedostępna. Windows: Node.js, Rust, Visual Studio Build Tools i WebView2. W katalogu app: npm install, npm run tauri dev. Kompilacja niezweryfikowana.
+# Leonida Mod Manager 0.10.0
+
+Polski interfejs desktopowy React + Tauri 2. Instrukcja obsługi, zakres zgodności
+oraz aktualne ograniczenia znajdują się w [głównym README](../README.md).
+
+`npm ci` → `npm run tauri -- dev` (wymagany Rust i narzędzia C++).
+`npm test` uruchamia testy logiki aplikacji; `npm run build` buduje frontend.
+
+[Wydania i aktualizacje aplikacji](docs/LAUNCHER-UPDATES.md)

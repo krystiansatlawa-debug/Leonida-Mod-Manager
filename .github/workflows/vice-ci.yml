@@ -1,7 +1,8 @@
-name: VICE Windows CI
+name: Leonida Windows CI
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install
+      - run: npm ci
       - name: JavaScript tests
         shell: pwsh
         run: |
@@ -31,6 +32,7 @@ jobs:
         run: npm run tauri -- build --no-bundle
       - uses: actions/upload-artifact@v4
         with:
-          name: vice-windows-test
-          path: app/src-tauri/target/release/vice-mod-manager.exe
+          name: leonida-windows-test
+          path: app/src-tauri/target/release/leonida-mod-manager.exe
           if-no-files-found: error
+
