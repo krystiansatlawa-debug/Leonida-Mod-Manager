@@ -44,3 +44,4 @@ body{background:radial-gradient(ellipse at 75% 0%,#25223a 0,transparent 42%),var
 :root[data-theme=light] .sidebar,:root[data-theme=light] .mod,:root[data-theme=light] .panel,:root[data-theme=light] .searchbar,:root[data-theme=light] .notice,:root[data-theme=light] .modal{background:#fff;border-color:#d7d4e5;color:var(--text)}
 :root[data-theme=light] input,:root[data-theme=light] select,:root[data-theme=light] button:not(.primary):not(.install-button):not(.art):not(.nav){background:#f1effa;color:#302b48;border-color:#d7d4e5}
 :root[data-theme=light] .nav{color:#48445e}:root[data-theme=light] .nav.active{background:#e5e0ff;color:#40349c}
+.mod-stats{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.translated-guide{max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
