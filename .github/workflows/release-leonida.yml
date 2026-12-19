@@ -28,11 +28,11 @@ jobs:
         working-directory: app
         run: |
           if (-not $env:LEONIDA_UPDATER_PUBLIC_KEY -or -not $env:TAURI_SIGNING_PRIVATE_KEY) {
-            throw 'Configure LEONIDA_UPDATER_PUBLIC_KEY and TAURI_SIGNING_PRIVATE_KEY. See app/docs/LAUNCHER-UPDATES.md.'
+            Write-Host 'Publishing initial installer without automatic updates.'
           }
           $version = (Get-Content package.json | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "launcher-v$version") { throw 'Tag and app version must match.' }
-          node -e "require('fs').writeFileSync('src-tauri/tauri.release.json', JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.LEONIDA_UPDATER_PUBLIC_KEY.trim()}}}))"
+          node -e "const fs=require('fs'); const signed=!!(process.env.LEONIDA_UPDATER_PUBLIC_KEY && process.env.TAURI_SIGNING_PRIVATE_KEY); fs.writeFileSync('src-tauri/tauri.release.json', JSON.stringify(signed ? {bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.LEONIDA_UPDATER_PUBLIC_KEY.trim()}}} : {bundle:{createUpdaterArtifacts:false}}))"
       - run: npm ci
         working-directory: app
       - run: npm test
@@ -46,7 +46,7 @@ jobs:
           tagName: launcher-v__VERSION__
           releaseName: Leonida Mod Manager v__VERSION__
           releaseBody: 'Polski menedżer modów GTA VI. Pobierz instalator Windows. Szczegóły zmian w README.'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: --config src-tauri/tauri.release.json
-          includeUpdaterJson: true
+          includeUpdaterJson: ${{ vars.LEONIDA_UPDATER_PUBLIC_KEY != '' }}
