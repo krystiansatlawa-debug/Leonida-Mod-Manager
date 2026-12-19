@@ -31,6 +31,7 @@ fn prefix(files:&[String])->String{
 fn map_name(name:&str,layout:&str)->Result<String,String>{
  let first=name.split('/').next().unwrap_or("");
  if name.split('/').any(|p|p.is_empty()||p=="."||p==".."||p.contains(':')||p.contains('\\')){return Err("Nieprawidłowa ścieżka".into())}
+ if matches!(layout,"native"|"vicehook-plugin"|"framework-shvi")&&matches!(first,"plugins"|"scripts"){return Err(format!("Układ {layout} nie pasuje do folderu {first}. Wybierz właściwy loader."))}
  let mapped=match layout{
   "archive"=>{if !["mods","plugins","scripts"].contains(&first){return Err(format!("Nieznany układ paczki: {name}. Wybierz loader."))}name.into()},
   "native"|"vicehook-plugin"|"framework-shvi"=>if first=="mods"{name.into()}else{format!("mods/{name}")},
@@ -100,6 +101,7 @@ fn prepare(stages:&Path,id:&str,layout:&str)->Result<Prepared,String>{
   assert_eq!(map_name("test.luau","vise-script").unwrap(),"scripts/test.luau");
   assert_eq!(map_name("test.asi","shvi-plugin").unwrap(),"mods/shvi/plugins/test.asi");
   assert_eq!(map_name("mods/a.dll","native").unwrap(),"mods/a.dll");
+  assert!(map_name("plugins/a.asi","native").is_err());assert!(map_name("scripts/a.luau","vicehook-plugin").is_err());
   assert!(map_name("../a","native").is_err());assert!(map_name("a.dll","archive").is_err());
  }
  #[test]fn wrapper(){assert_eq!(prefix(&["Release/plugins/a.asi".into(),"Release/scripts/a.luau".into()]),"Release/");assert_eq!(prefix(&["mods/a.dll".into()]),"");}

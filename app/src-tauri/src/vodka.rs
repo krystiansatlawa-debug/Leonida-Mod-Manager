@@ -11,6 +11,7 @@ fn resolve(path:&Path)->Result<Layout,String>{
  let warning=std::env::var("LARP_MODS_DIR").ok().filter(|v|!v.is_empty()).map(|_|"Ustawiono dodatkowy LARP_MODS_DIR. Instalacja używa folderu mods obok vodka.exe; sprawdź, czy dodatkowy folder nie zawiera drugiej kopii moda.".into());
  Ok(Layout{mods:root.join("mods").display().to_string(),plugins:root.join("plugins").display().to_string(),scripts:root.join("scripts").display().to_string(),root:root.display().to_string(),warning})
 }
+pub(crate) fn resolved_root(path:&str)->Result<PathBuf,String>{Ok(PathBuf::from(resolve(Path::new(path))?.root))}
 #[tauri::command]pub fn vodka_layout(path:String)->Result<Layout,String>{resolve(&PathBuf::from(path))}
 #[cfg(test)]mod tests{use super::*;#[test]fn detects_bin(){let root=std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());fs::create_dir_all(root.join("bin")).unwrap();fs::write(root.join("bin/vodka.exe"),b"test").unwrap();assert_eq!(PathBuf::from(resolve(&root).unwrap().root),root.join("bin").canonicalize().unwrap());fs::remove_dir_all(root).unwrap();}}
 #[derive(Serialize)]pub struct ExternalMod{name:String,path:String,files:Vec<String>,kind:String}
