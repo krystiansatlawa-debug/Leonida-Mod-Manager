@@ -44,3 +44,28 @@ fn scan_files(root:&Path,dir:&Path,depth:u8,out:&mut Vec<String>)->Result<(),Str
   }Ok(groups.into_values().collect())
  }).await.map_err(|e|e.to_string())?
 }
+#[derive(Serialize)]pub struct ExternalFramework{repository:String,version:Option<String>,luau:bool}
+#[tauri::command]pub fn existing_frameworks(path:String)->Result<Vec<ExternalFramework>,String>{
+ let layout=resolve(&PathBuf::from(path))?;let root=PathBuf::from(layout.root);let mut out=vec![];
+ let manifest=root.join("vise-bundle.json");
+ if plain_file(&root.join("vise_core.dll"))&&plain_file(&root.join("xinput1_4.dll")){
+  let version=if plain_file(&manifest)&&fs::metadata(&manifest).map(|m|m.len()<16384).unwrap_or(false){
+   fs::read(&manifest).ok().and_then(|b|serde_json::from_slice::<serde_json::Value>(&b).ok()).filter(|v|v.get("schema").and_then(|x|x.as_str())==Some("vise.bundle_manifest.v1")).and_then(|v|v.get("version").and_then(|x|x.as_str()).map(str::to_owned))
+  }else{None};
+  let luau=plain_dir(&root.join("plugins"))&&plain_file(&root.join("plugins/vise-luau.asi"));
+  out.push(ExternalFramework{repository:"letilav0/VISE".into(),version,luau});
+ }
+ for (repository,file) in [("modpapi/scripthook-vi","ScriptHookVI.dll"),("0x000NULL/vicehook","ViceHook.dll")]{
+  let p=root.join("mods").join(file);if plain_dir(&root.join("mods"))&&plain_file(&p){
+   out.push(ExternalFramework{repository:repository.into(),version:crate::dependencies::binary_info(&p,file).version,luau:false});
+  }
+ }Ok(out)
+}
+pub fn ensure_game_stopped()->Result<(),String>{
+ #[cfg(windows)]{
+  use std::os::windows::process::CommandExt;
+  let output=std::process::Command::new("tasklist.exe").args(["/FI","IMAGENAME eq vodka.exe","/FO","CSV","/NH"]).creation_flags(0x08000000).output().map_err(|_|"Nie można sprawdzić, czy gra jest zamknięta.")?;
+  if !output.status.success(){return Err("Nie można sprawdzić uruchomionych procesów.".into())}
+  if String::from_utf8_lossy(&output.stdout).to_ascii_lowercase().contains("\"vodka.exe\""){return Err("Zamknij grę uruchomioną w VODKA przed zmianą plików modów.".into())}
+ }Ok(())
+}

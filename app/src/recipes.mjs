@@ -4,9 +4,9 @@ import {originalAsset} from './identity.mjs';
 export const frameworks = {
  vise:{repository:'letilav0/VISE',layout:'framework-vise',asset:/^VISE-Runner-Bundle-.*-windows-x64\.zip$/i,name:'VISE'},
  scripthook:{repository:'modpapi/scripthook-vi',layout:'framework-shvi',asset:/mods-folder\.zip$/i,name:'ScriptHook VI'},
- vicehook:{repository:'0x000NULL/vicehook',layout:'framework-vicehook',asset:/\.zip$/i,name:'ViceHook'},
+ vicehook:{repository:'0x000NULL/vicehook',layout:'framework-vicehook',asset:/^ViceHook-[\d.]+-(?:windows-)?x64\.zip$/i,name:'ViceHook'},
 };
-export const layouts=['archive','native','vise-plugin','vise-script','shvi-plugin'];
+export const layouts=['archive','native','vicehook-plugin','vise-plugin','vise-script','shvi-plugin'];
 export function recipe(value){
  if(!value||value.schema!==1||!layouts.includes(value.layout)||!Array.isArray(value.requires)||value.requires.length>3)throw Error('Nieobsługiwany opis instalacji moda.');
  const seen=new Set();
@@ -17,7 +17,7 @@ export function recipe(value){
 }
 export function choiceRecipe(layout){
  if(!layouts.includes(layout))throw Error('Nieznany układ plików.');
- return {schema:1,layout,requires:layout.startsWith('vise-')?[{framework:'vise',minimum:'0.0.0'}]:layout==='shvi-plugin'?[{framework:'scripthook',minimum:'0.0.0'}]:[]};
+ return {schema:1,layout,requires:layout.startsWith('vise-')?[{framework:'vise',minimum:'0.0.0'}]:layout==='shvi-plugin'?[{framework:'scripthook',minimum:'0.0.0'}]:layout==='vicehook-plugin'?[{framework:'vicehook',minimum:'0.0.0'}]:[]};
 }
 export async function readRecipe(repository,tag,signal,fetcher=request){
  try{
@@ -40,7 +40,8 @@ export async function installPlan({mod,release,selectedAsset,configuration,insta
  for(const dependency of configuration.requires){
   const framework=frameworks[dependency.framework];
   const known=installed.filter(x=>x.source?.repository?.toLowerCase()===framework.repository.toLowerCase());
-  if(known.some(x=>{const c=compareVersions(x.source.tag,dependency.minimum);return c!==null&&c>=0;}))continue;
+  if(dependency.framework==='vise'&&configuration.layout==='vise-script'&&known.some(x=>x.external&&!x.luau))throw Error('Wykryto VISE bez modułu Luau. Uzupełnij instalację VISE przed instalacją skryptu.');
+  if(known.some(x=>{const c=compareVersions(x.source.tag,dependency.minimum);return c!==null&&c>=0||x.external&&dependency.minimum==='0.0.0';}))continue;
   const latest=await newestRelease({source:'GitHub',fullName:framework.repository},signal,fetcher,true);
   const comparison=compareVersions(latest?.tag_name,dependency.minimum);
   if(comparison===null||comparison<0)throw Error('Brak wymaganej wersji: '+framework.name+' '+dependency.minimum);

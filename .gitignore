@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 profiles/
+
+
+.pytest_cache/

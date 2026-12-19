@@ -33,11 +33,12 @@ fn map_name(name:&str,layout:&str)->Result<String,String>{
  if name.split('/').any(|p|p.is_empty()||p=="."||p==".."||p.contains(':')||p.contains('\\')){return Err("Nieprawidłowa ścieżka".into())}
  let mapped=match layout{
   "archive"=>{if !["mods","plugins","scripts"].contains(&first){return Err(format!("Nieznany układ paczki: {name}. Wybierz loader."))}name.into()},
-  "native"|"framework-shvi"|"framework-vicehook"=>if first=="mods"{name.into()}else{format!("mods/{name}")},
+  "native"|"vicehook-plugin"|"framework-shvi"=>if first=="mods"{name.into()}else{format!("mods/{name}")},
+  "framework-vicehook"=>{let payload=name.strip_prefix("bin/").unwrap_or(name);if !["ViceHook.dll","ViceMenu.asi","ViceLua.asi"].contains(&payload){return Err(format!("Nieznany składnik ViceHook: {name}"))}format!("mods/{payload}")},
   "vise-plugin"=>if ["plugins","scripts","mods"].contains(&first){name.into()}else{format!("plugins/{name}")},
   "vise-script"=>if ["scripts","plugins","mods"].contains(&first){name.into()}else{format!("scripts/{name}")},
   "shvi-plugin"=>if name.starts_with("mods/shvi/"){name.into()}else if first=="shvi"{format!("mods/{name}")}else if first=="plugins"{format!("mods/shvi/{name}")}else{format!("mods/shvi/plugins/{name}")},
-  "framework-vise"=>{if !["plugins","scripts","mods","profiles"].contains(&first)&&!["xinput1_4.dll","vise_core.dll","vise.ini","vise-bundle.json"].contains(&name.to_ascii_lowercase().as_str()){return Err(format!("Nieznany składnik VISE: {name}"))}name.into()},
+  "framework-vise"=>{if !["plugins","scripts","mods","profiles"].contains(&first)&&!["xinput1_4.dll","vise_core.dll","vicehook.dll","vise.ini","vise-bundle.json"].contains(&name.to_ascii_lowercase().as_str()){return Err(format!("Nieznany składnik VISE: {name}"))}name.into()},
   _=>return Err("Nieznany typ instalacji".into())
  };Ok(mapped)
 }
@@ -49,7 +50,7 @@ fn trusted(meta:&serde_json::Value,layout:&str)->bool{
  match layout{
   "framework-vise"=>repo=="letilav0/vise"&&asset.starts_with("vise-runner-bundle-")&&asset.ends_with("-windows-x64.zip"),
   "framework-shvi"=>repo=="modpapi/scripthook-vi"&&asset.ends_with("mods-folder.zip"),
-  "framework-vicehook"=>repo=="0x000null/vicehook"&&asset.ends_with(".zip"),
+  "framework-vicehook"=>repo=="0x000null/vicehook"&&asset.starts_with("vicehook-")&&!asset.contains("loader")&&(asset.ends_with("-windows-x64.zip")||asset.ends_with("-x64.zip")),
   _=>false
  }
 }
@@ -74,7 +75,10 @@ fn prepare(stages:&Path,id:&str,layout:&str)->Result<Prepared,String>{
  let result=(||{
   let mut mapped=vec![];let mut seen=std::collections::BTreeSet::new();
   for file in files{
-   let name=file.strip_prefix(&pre).ok_or("Nieprawidłowy prefiks")?;if documented(name){continue}
+   let name=file.strip_prefix(&pre).ok_or("Nieprawidłowy prefiks")?;
+   if documented(name){continue}
+   if layout=="framework-vicehook"&&!matches!(name.strip_prefix("bin/").unwrap_or(name),"ViceHook.dll"|"ViceMenu.asi"|"ViceLua.asi"){continue}
+   if layout=="framework-vise"&&(name.starts_with("docs/")||name.starts_with("sdk/")||name.starts_with("tools/")||name.starts_with("licenses/")||name.starts_with("scripts/examples/")||name.starts_with("plugins/.disabled/")){continue}
    let dest=map_name(name,layout)?;
    if !seen.insert(dest.to_lowercase()){return Err("Powtórzona ścieżka docelowa".into())}
    let path=target.join(&dest);if let Some(parent)=path.parent(){fs::create_dir_all(parent).map_err(|e|e.to_string())?}
@@ -90,6 +94,8 @@ fn prepare(stages:&Path,id:&str,layout:&str)->Result<Prepared,String>{
  use super::*;
  #[test]fn layout_rules(){
   assert_eq!(map_name("test.dll","native").unwrap(),"mods/test.dll");
+  assert_eq!(map_name("ViceHook.dll","framework-vise").unwrap(),"ViceHook.dll");
+  assert_eq!(map_name("bin/ViceHook.dll","framework-vicehook").unwrap(),"mods/ViceHook.dll");
   assert_eq!(map_name("test.asi","vise-plugin").unwrap(),"plugins/test.asi");
   assert_eq!(map_name("test.luau","vise-script").unwrap(),"scripts/test.luau");
   assert_eq!(map_name("test.asi","shvi-plugin").unwrap(),"mods/shvi/plugins/test.asi");

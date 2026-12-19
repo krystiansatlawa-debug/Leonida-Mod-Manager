@@ -62,7 +62,7 @@ Dodaj `leonida.mod.json` w katalogu głównym repozytorium, w tagu wydania:
 }
 ```
 
-Układy: `archive`, `native`, `vise-plugin`, `vise-script`, `shvi-plugin`.
+Układy: `archive`, `native`, `vicehook-plugin`, `vise-plugin`, `vise-script`, `shvi-plugin`.
 Zależności: `vise`, `scripthook`, `vicehook`. Wskazane minimum jest porównywane
 z rozpoznaną zainstalowaną wersją; brakująca zależność jest pobierana z jej
 oryginalnego stabilnego wydania. Nie rozpoznajemy wymagań dowolnego moda wyłącznie
@@ -80,7 +80,7 @@ npm run tauri -- dev
 
 Testy JavaScript: `npm test` w `app`.
 Testy Rust: `cargo test --manifest-path app/src-tauri/Cargo.toml` z głównego katalogu.
-Python CLI pozostaje w `gta6_mod_manager`; testy: `python -m unittest discover -s tests`.
+Python CLI pozostaje w `gta6_mod_manager`; testy: `python -m pytest -q` (wymagany pakiet `pytest`).
 
 [Przygotowanie aktualizacji launchera](app/docs/LAUNCHER-UPDATES.md)
 

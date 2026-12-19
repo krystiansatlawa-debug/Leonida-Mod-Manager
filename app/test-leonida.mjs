@@ -64,3 +64,9 @@ test('polskie opisy nie dzielą znaków UTF-8 i zachowują cache tłumaczenia',a
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:'Dodaje misje wędkarskie.'}})};};
  assert.equal((await polishDescription(mod,null,storage,fetcher)).text,'Dodaje misje wędkarskie.');await polishDescription(mod,null,storage,fetcher);assert.equal(calls,1);
 });
+
+test('zewnętrzny VISE z potwierdzoną wersją nie jest instalowany po raz drugi',async()=>{
+ const plan=await installPlan({mod:{name:'Tour',fullName:'author/tour'},release:release('author/tour','v1','Tour.zip'),configuration:choiceRecipe('vise-script'),installed:[{external:true,luau:true,source:{repository:'letilav0/VISE',tag:'0.5.0'}}],fetcher:()=>{throw Error('Nie powinno pobierać');}});
+ assert.equal(plan.length,1);
+ await assert.rejects(installPlan({mod:{name:'Tour',fullName:'author/tour'},release:release('author/tour','v1','Tour.zip'),configuration:choiceRecipe('vise-script'),installed:[{external:true,luau:false,source:{repository:'letilav0/VISE',tag:'0.5.0'}}]}),/bez modułu Luau/);
+});
