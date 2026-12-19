@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 import {mergeJson} from './config-merge.mjs';
 export function ConfigEditor({record,onDone,close}){
  const files=record.files.filter(f=>/\.(ini|cfg|json|toml|xml|meta)$/i.test(f.path));

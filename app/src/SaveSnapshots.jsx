@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 export function SaveSnapshots({perform,notify,busy,profiles=[],onLink}){
  const [items,setItems]=useState([]),[name,setName]=useState(''),[folder,setFolder]=useState('');
  const [selected,setSelected]=useState(''),[plan,setPlan]=useState(null),[profile,setProfile]=useState('');

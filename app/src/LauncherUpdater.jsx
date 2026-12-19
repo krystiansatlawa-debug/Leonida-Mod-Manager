@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 import {check} from '@tauri-apps/plugin-updater';
 import {LauncherUpdates} from './launcher-update.mjs';
 

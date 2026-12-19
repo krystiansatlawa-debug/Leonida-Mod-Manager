@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 export function LocalArchive({root,perform,setPreview,refresh,notify,busy}){
  const [path,setPath]=useState(''),[layout,setLayout]=useState(''),[message,setMessage]=useState('');
  async function pick(){await perform(async()=>{const p=await invoke('pick_file',{kind:'mod'});if(p){setPath(p);setMessage('');}});}

@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 
 export function RpfBrowser(){
  const [exe,setExe]=useState(''),[archive,setArchive]=useState(''),[nested,setNested]=useState([]);

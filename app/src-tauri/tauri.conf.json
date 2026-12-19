@@ -1,6 +1,6 @@
 {
   "productName": "Leonida Mod Manager",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "identifier": "com.vice.modmanager",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",

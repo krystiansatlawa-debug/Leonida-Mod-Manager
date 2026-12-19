@@ -62,7 +62,7 @@ export function ModMedia({mod}){
  },[mod.fullName,mod.source]);
  if(!media||(!media.images.length&&!media.videos.length))return null;
  const open=async url=>{
-  if(window.__TAURI_INTERNALS__){try{const {invoke}=await import('@tauri-apps/api/core');await invoke('open_media_url',{url});}catch{}}
+  if(window.__TAURI_INTERNALS__){try{const {invoke}=await import('./logged-invoke.mjs');await invoke('open_media_url',{url});}catch{}}
   else window.open(url,'_blank','noopener,noreferrer');
  };
  return <section className="mod-media"><h3>Materiały autora</h3><div className="media-thumbs">{media.images.map(url=><button key={url} onClick={()=>open(url)}><img src={url} alt="Zdjęcie projektu" loading="lazy" referrerPolicy="no-referrer"/></button>)}</div>{media.videos.map(url=><button key={url} onClick={()=>open(url)}>▶ Otwórz film</button>)}</section>;

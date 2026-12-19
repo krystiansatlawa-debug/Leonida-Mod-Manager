@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 export function Migration(){
  const [kind,setKind]=useState('mods'),[source,setSource]=useState(''),[dest,setDest]=useState('');
  const [plan,setPlan]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');

@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {invoke} from './logged-invoke.mjs';
 export function PluginOrder({root,perform,busy,notify}){
  const [names,setNames]=useState(null),[restore,setRestore]=useState(false);
  async function reload(){const x=await invoke('list_plugin_order',{path:root});setNames(x.names);setRestore(x.can_restore);}
